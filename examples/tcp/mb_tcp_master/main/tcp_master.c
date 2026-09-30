@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2016-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2016-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -783,7 +783,7 @@ void app_main(void)
         .tcp_opts.addr_type = ip_addr_type,
         .tcp_opts.ip_addr_table = (void *)slave_ip_address_table,
         .tcp_opts.uid = 0,
-        .tcp_opts.start_disconnected = false,
+        .tcp_opts.start_disconnected = true,
         .tcp_opts.response_tout_ms = CONFIG_FMB_MASTER_TIMEOUT_MS_RESPOND,
         .tcp_opts.ip_netif_ptr = (void *)get_example_netif()
     };
