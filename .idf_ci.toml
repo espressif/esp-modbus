@@ -4,6 +4,7 @@ preserve_non_test_related_apps = true
 
 [gitlab.artifacts.native]
 build_job_filepatterns = [
+    "app_info_*.txt",
     "**/build*/partition_table/*.bin",
     "**/build*/bootloader/*.bin",
     "**/build*/bootloader/*.map",
@@ -35,41 +36,13 @@ test_job_filepatterns = [
 runs_per_job = 15
 
 job_template_jinja = """
-
-dynamic_sdkconfig_script_job:
-    stage: "{{ settings.gitlab.build_pipeline.job_stage }}"
-    tags: {{ settings.gitlab.build_pipeline.job_tags }}
-    image: "{{ settings.gitlab.build_pipeline.job_image }}"
-    script:
-        # Allows to debug jobs overriding the ESP_MODBUS_CONFIG_KEY to ESP_MODBUS_CONFIG_VALUE
-        # in all registered application configs that match the pattern ESP_MODBUS_CONFIG_PATTERN
-        - echo "Setup job with parameters ${ESP_MODBUS_CONFIG_KEY}, ${ESP_MODBUS_CONFIG_VALUE}, ${ESP_MODBUS_CONFIG_PATTERN}"
-        - ${CI_PROJECT_DIR}/tools/setup_config_key.sh "${ESP_MODBUS_CONFIG_KEY}" "${ESP_MODBUS_CONFIG_VALUE}" "${ESP_MODBUS_CONFIG_PATTERN}"
-
-
-# Specific IDF version to be used in artifacts .zip name and .txt
-check_idf_ver:
-    stage: "{{ settings.gitlab.build_pipeline.job_stage }}"
-    tags: {{ settings.gitlab.build_pipeline.job_tags }}
-    image: "{{ settings.gitlab.build_pipeline.job_image }}"
-    script:
-        - "export IDF_DESCRIBE=$(git -C ${IDF_PATH} describe)"
-        - "export IDF_VERSION=${IDF_DESCRIBE%-*}"
-        - "echo IDF_VERSION=$IDF_VERSION > idf_version.env"
-        - "echo ESP-IDF: $IDF_VERSION | tee idf_version_info.txt"
-    artifacts:
-        paths:
-            - idf_version_info.txt
-        reports:
-            dotenv: idf_version.env
-
 {{ settings.gitlab.build_pipeline.job_template_name }}:
     stage: "{{ settings.gitlab.build_pipeline.job_stage }}"
     tags: {{ settings.gitlab.build_pipeline.job_tags }}
     image: "{{ settings.gitlab.build_pipeline.job_image }}"
     timeout: "3h"
     artifacts:
-        name: "artifacts_build_${IDF_VERSION}"
+        name: "artifacts_${CI_JOB_NAME_SLUG}"
         paths:
         {%- for path in settings.gitlab.artifacts.native.build_job_filepatterns %}
             - "{{ path }}"
@@ -77,6 +50,17 @@ check_idf_ver:
         expire_in: "1 week"
         when: "always"
     before_script:
+        - export IDF_DESCRIBE=$(git -C ${IDF_PATH} describe)
+        - export IDF_VERSION=${IDF_DESCRIBE%-*}
+        - 'echo "ESP-IDF: ${IDF_VERSION}" | tee idf_version_info.txt'
+        - |
+          if [ -n "${ESP_MODBUS_CONFIG_KEY}" ] && [ -n "${ESP_MODBUS_CONFIG_VALUE}" ]; then
+            echo "Setup job with parameters ${ESP_MODBUS_CONFIG_KEY}, ${ESP_MODBUS_CONFIG_VALUE}, ${ESP_MODBUS_CONFIG_PATTERN}"
+            ${CI_PROJECT_DIR}/tools/setup_config_key.sh \
+              "${ESP_MODBUS_CONFIG_KEY}" \
+              "${ESP_MODBUS_CONFIG_VALUE}" \
+              "${ESP_MODBUS_CONFIG_PATTERN}"
+          fi
         - CONSTRAINT_FILE="$(ls -1 ${IDF_TOOLS_PATH}/espidf.constraints.v*.txt 2>/dev/null | tail -1 || true)"
         - test -n "$CONSTRAINT_FILE" && test -f "$CONSTRAINT_FILE"
 {% if settings.gitlab.build_pipeline.job_name_suffix == ":idf-latest" %}
@@ -91,17 +75,14 @@ check_idf_ver:
           --parallel-index ${CI_NODE_INDEX:-1}
 """
 
-# Overwriting build jobs to add IDF version .env in needs.
 jobs_jinja = """
 {%- if test_related_apps_count > 0 %}
-build_test_related_apps:
+build_test_related_apps{{ settings.gitlab.build_pipeline.job_name_suffix }}:
     extends: "{{ settings.gitlab.build_pipeline.job_template_name }}"
 {%- if test_related_parallel_count > 1 %}
     parallel: {{ test_related_parallel_count }}
 {%- endif %}
     needs:
-        - job: check_idf_ver
-          artifacts: true
         - pipeline: "$PARENT_PIPELINE_ID"
           job: "generate_build_child_pipeline{{ settings.gitlab.build_pipeline.parent_pipeline_job_suffix }}"
         - pipeline: "$PARENT_PIPELINE_ID"
@@ -109,16 +90,17 @@ build_test_related_apps:
     variables:
         IDF_CI_BUILD_ONLY_TEST_RELATED_APPS: "1"
 
-collect_test_related_build_artifacts:
+collect_test_related_build_artifacts{{ settings.gitlab.build_pipeline.job_name_suffix }}:
     stage: "{{ settings.gitlab.build_pipeline.job_stage }}"
     image: "alpine:3.21"
     tags: {{ settings.gitlab.build_pipeline.job_tags }}
     timeout: "15m"
     needs:
-        - "build_test_related_apps"
+        - "build_test_related_apps{{ settings.gitlab.build_pipeline.job_name_suffix }}"
     script:
         - echo "Collect test-related build artifacts for downstream test pipeline"
     artifacts:
+        name: "artifacts_${CI_JOB_NAME_SLUG}"
         paths:
         {%- for path in settings.gitlab.artifacts.native.build_job_filepatterns %}
             - "{{ path }}"
@@ -128,14 +110,12 @@ collect_test_related_build_artifacts:
 
 {% endif %}
 {%- if non_test_related_apps_count > 0 %}
-build_non_test_related_apps:
+build_non_test_related_apps{{ settings.gitlab.build_pipeline.job_name_suffix }}:
     extends: "{{ settings.gitlab.build_pipeline.job_template_name }}"
 {%- if non_test_related_parallel_count > 1 %}
     parallel: {{ non_test_related_parallel_count }}
 {%- endif %}
     needs:
-        - job: check_idf_ver
-          artifacts: true
         - pipeline: "$PARENT_PIPELINE_ID"
           job: "generate_build_child_pipeline{{ settings.gitlab.build_pipeline.parent_pipeline_job_suffix }}"
         - pipeline: "$PARENT_PIPELINE_ID"
@@ -146,7 +126,6 @@ build_non_test_related_apps:
 {% endif %}
 """
 
-# Changing test pipeline trigger in build pipeline to propagate IDF_VERSION var
 yaml_jinja = """
 {{ settings.gitlab.build_pipeline.pre_yaml_jinja }}
 workflow:
@@ -159,31 +138,29 @@ workflow:
 {{ jobs }}
 
 {%- if test_related_apps_count > 0 %}
-generate_test_child_pipeline:
+generate_test_child_pipeline{{ settings.gitlab.build_pipeline.job_name_suffix }}:
   extends: "{{ settings.gitlab.build_pipeline.job_template_name }}"
   needs:
-    - "collect_test_related_build_artifacts"
+    - "collect_test_related_build_artifacts{{ settings.gitlab.build_pipeline.job_name_suffix }}"
   artifacts:
     paths:
       - "{{ settings.gitlab.test_pipeline.yaml_filename }}"
   script:
     - idf-ci
+      --config 'gitlab.test_pipeline.job_name_suffix="{{ settings.gitlab.test_pipeline.job_name_suffix }}"'
       --config 'gitlab.test_pipeline.job_image="{{ settings.gitlab.test_pipeline.job_image }}"'
       gitlab test-child-pipeline
 
-test-child-pipeline:
+test-child-pipeline{{ settings.gitlab.build_pipeline.job_name_suffix }}:
   stage: ".post"
   needs:
-    - "generate_test_child_pipeline"
-    - job: "check_idf_ver"
-      artifacts: true
+    - "generate_test_child_pipeline{{ settings.gitlab.build_pipeline.job_name_suffix }}"
   variables:
     PARENT_PIPELINE_ID: "$CI_PIPELINE_ID"
-    IDF_VERSION: "$IDF_VERSION"
   trigger:
     include:
       - artifact: "{{ settings.gitlab.test_pipeline.yaml_filename }}"
-        job: "generate_test_child_pipeline"
+        job: "generate_test_child_pipeline{{ settings.gitlab.build_pipeline.job_name_suffix }}"
     strategy: "depend"
 {%- endif %}
 """
@@ -194,8 +171,10 @@ job_template_jinja = """
     stage: "{{ settings.gitlab.test_pipeline.job_stage }}"
     image: "{{ settings.gitlab.test_pipeline.job_image }}"
     timeout: "1h"
+    variables:
+        PYTEST_EXTRA_FLAGS: ""
     artifacts:
-        name: "artifacts_test_${IDF_VERSION}"
+        name: "artifacts_${CI_JOB_NAME_SLUG}"
         paths:
         {%- for path in settings.gitlab.artifacts.native.test_job_filepatterns %}
             - "{{ path }}"
@@ -204,19 +183,17 @@ job_template_jinja = """
         when: "always"
         reports:
             junit: "**/XUNIT_RESULT_*.xml"
-    variables:
-        PYTEST_EXTRA_FLAGS: ""
     needs:
         - pipeline: "$PARENT_PIPELINE_ID"
-          job: "collect_test_related_build_artifacts"
+          job: "collect_test_related_build_artifacts{{ settings.gitlab.test_pipeline.job_name_suffix }}"
         - pipeline: "$PARENT_PIPELINE_ID"
-          job: "generate_test_child_pipeline"
+          job: "generate_test_child_pipeline{{ settings.gitlab.test_pipeline.job_name_suffix }}"
     before_script:
         - pip install -r ./tools/test_requirements.txt
     script:
         - eval pytest $nodes
           --parallel-count ${CI_NODE_TOTAL:-1}
           --parallel-index ${CI_NODE_INDEX:-1}
-          --junitxml "XUNIT_RESULT_${CI_JOB_NAME_SLUG}_${IDF_VERSION}.xml"
+          --junitxml "XUNIT_RESULT_${CI_JOB_NAME_SLUG}.xml"
           ${PYTEST_EXTRA_FLAGS}
 """
