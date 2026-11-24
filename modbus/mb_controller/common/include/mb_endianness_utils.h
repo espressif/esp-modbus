@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2016-2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2016-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -59,7 +59,7 @@ uint16_t mb_set_int8_a(val_16_arr *pi16, int8_t i8);
  * @brief Get int8_t (high byte) value from the register value pointed by pi16
  *
  * @return
- *     - uint16_t value which represents the actual hex value of the register
+ *     - int8_t value converted from the register
  */
 int8_t mb_get_int8_b(val_16_arr *pi16);
 
@@ -72,7 +72,7 @@ int8_t mb_get_int8_b(val_16_arr *pi16);
 uint16_t mb_set_int8_b(val_16_arr *pi16, int8_t i8);
 
 /**
- * @brief Get uint8_t (low byte) value representation from register poined by pu16
+ * @brief Get uint8_t (low byte) value representation from register pointed by pu16
  *
  * @return
  *     - uint8_t the value of converted from register value
@@ -91,7 +91,7 @@ uint16_t mb_set_uint8_a(val_16_arr *pu16, uint8_t u8);
  * @brief Get uint8_t (high byte) value from the register value pointed by pu16
  *
  * @return
- *     - uint16_t the value which represents the actual hex value of the register
+ *     - uint8_t value converted from the register
  */
 uint8_t mb_get_uint8_b(val_16_arr *pu16);
 
@@ -219,7 +219,7 @@ uint32_t mb_set_int32_badc(val_32_arr *pi32, int32_t i32);
  * @brief Get uint32_t value from the register value pointed by pu32 with badc endianness
  *
  * @return
- *     - unt32_t value which represents the converted register value
+ *     - uint32_t value which represents the converted register value
  */
 uint32_t mb_get_uint32_badc(val_32_arr *pu32);
 
@@ -251,7 +251,7 @@ uint32_t mb_set_int32_cdab(val_32_arr *pi32, int32_t i32);
  * @brief Get uint32_t value from the register value pointed by pu32 with cdab endianness
  *
  * @return
- *     - int32_t value which represents the converted register value
+ *     - uint32_t value which represents the converted register value
  */
 uint32_t mb_get_uint32_cdab(val_32_arr *pu32);
 

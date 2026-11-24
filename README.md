@@ -35,7 +35,13 @@ The documentation can be found on the link below:
 
 ## Application Examples
 
-The examples below demonstrate the ESP-Modbus library of serial, TCP ports for slave and master implementations accordingly.
+The examples below demonstrate the ESP-Modbus library of serial, TCP, and gateway ports for slave and master implementations accordingly.
+
+- [Modbus Get Started examples](https://github.com/espressif/esp-modbus/tree/main/examples/get_started)
+
+- [Modbus basic master example](https://github.com/espressif/esp-modbus/tree/main/examples/get_started/basic_master)
+
+- [Modbus basic slave example](https://github.com/espressif/esp-modbus/tree/main/examples/get_started/basic_slave)
 
 - [Modbus Serial slave example](https://github.com/espressif/esp-modbus/tree/main/examples/serial/mb_serial_slave)
 
@@ -44,6 +50,8 @@ The examples below demonstrate the ESP-Modbus library of serial, TCP ports for s
 - [Modbus TCP slave example](https://github.com/espressif/esp-modbus/tree/main/examples/tcp/mb_tcp_slave)
 
 - [Modbus TCP master example](https://github.com/espressif/esp-modbus/tree/main/examples/tcp/mb_tcp_master)
+
+- [Modbus TCP-to-serial gateway example](https://github.com/espressif/esp-modbus/tree/main/examples/gateways/mb_tcp_slave2serial_master)
 
 Please refer to the specific example README.md for details.
 

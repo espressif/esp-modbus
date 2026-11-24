@@ -126,7 +126,7 @@ typedef enum {
     PARAM_SIZE_U8 = 0x01,                   /*!< Unsigned 8 */
     PARAM_SIZE_U8_REG = 0x02,               /*!< Unsigned 8, register value */
     PARAM_SIZE_I8_REG = 0x02,               /*!< Signed 8, register value */
-    PARAM_SIZE_I16 = 0x02,                  /*!< Unsigned 16 */
+    PARAM_SIZE_I16 = 0x02,                  /*!< Signed 16 */
     PARAM_SIZE_U16 = 0x02,                  /*!< Unsigned 16 */
     PARAM_SIZE_I32 = 0x04,                  /*!< Signed 32 */
     PARAM_SIZE_U32 = 0x04,                  /*!< Unsigned 32 */
@@ -201,7 +201,7 @@ typedef struct {
  * @brief Initialize Modbus controller and stack for TCP port
  *
  * @param[out] ctx pointer to master interface structure
- * @param[in] config - the pointer to stack configuration structure
+ * @param[in] config the pointer to stack configuration structure
  * @return
  *     - ESP_OK                 Success
  *     - ESP_ERR_NO_MEM         Parameter error
@@ -287,7 +287,7 @@ esp_err_t mbc_master_stop(void *ctx);
  *
  * @param[in] ctx context pointer of the initialized modbus interface
  * @param[in] descriptor pointer to parameter description table
- * @param num_elements number of elements in the table
+ * @param[in] num_elements number of elements in the table
  *
  * @return
  *     - esp_err_t ESP_OK - set descriptor successfully
@@ -321,7 +321,7 @@ esp_err_t mbc_master_send_request(void *ctx, mb_param_request_t *request, void *
  *
  * @param[in] ctx context pointer of the initialized modbus interface
  * @param[in] cid characteristic id
- * @param param_info pointer to pointer of characteristic data.
+ * @param[out] param_info pointer to pointer of characteristic data.
  *
  * @return
  *     - esp_err_t ESP_OK - request was successful and buffer contains the supported characteristic name
@@ -341,40 +341,38 @@ esp_err_t mbc_master_get_cid_info(void *ctx, uint16_t cid, const mb_parameter_de
  * @param[out] type parameter type associated with the name returned from parameter description table.
  *
  * @return
- *     - esp_err_t ESP_OK - request was successful and value buffer contains
- *                          representation of actual parameter data from slave
- *     - esp_err_t ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
- *     - esp_err_t ESP_ERR_INVALID_RESPONSE - an invalid response from slave
- *     - esp_err_t ESP_ERR_INVALID_STATE - invalid state during data processing or allocation failure
- *     - esp_err_t ESP_ERR_NOT_FOUND - the requested slave is not found (not connected or not configured)
- *     - esp_err_t ESP_ERR_TIMEOUT - operation timed out and no response from slave
- *     - esp_err_t ESP_ERR_NOT_SUPPORTED - the request command is not supported by slave
- *     - esp_err_t ESP_ERR_NOT_FOUND - the parameter is not found in the parameter description table
- *     - esp_err_t ESP_FAIL - slave returned an exception or other failure
+ *     - ESP_OK - request was successful and value buffer contains
+ *                representation of actual parameter data from slave
+ *     - ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
+ *     - ESP_ERR_INVALID_RESPONSE - an invalid response from slave
+ *     - ESP_ERR_INVALID_STATE - invalid state during data processing or allocation failure
+ *     - ESP_ERR_NOT_FOUND - the characteristic is not in the description table, or the slave is not connected
+ *     - ESP_ERR_TIMEOUT - operation timed out and no response from slave
+ *     - ESP_ERR_NOT_SUPPORTED - the request command is not supported by slave
+ *     - ESP_FAIL - slave returned an exception or other failure
 */
 esp_err_t mbc_master_get_parameter(void *ctx, uint16_t cid, uint8_t *value, uint8_t *type);
 
 /**
- * @brief Read parameter from modbus slave device whose name is defined by name and has cid.
- *        The additional data for request is taken from parameter description (lookup) table.
+ * @brief Read parameter from a Modbus slave addressed by UID.
+ *        The additional data for the request is taken from the parameter description (lookup) table.
  *
  * @param[in] ctx context pointer of the initialized modbus interface
  * @param[in] cid id of the characteristic for parameter
- * @param[in] uid unit identificator of the slave to set parameter
+ * @param[in] uid unit identifier of the slave to get parameter
  * @param[out] value pointer to data buffer of parameter
  * @param[out] type parameter type associated with the name returned from parameter description table.
  *
  * @return
- *     - esp_err_t ESP_OK - request was successful and value buffer contains
- *                          representation of actual parameter data from slave
- *     - esp_err_t ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
- *     - esp_err_t ESP_ERR_INVALID_RESPONSE - an invalid response from slave
- *     - esp_err_t ESP_ERR_INVALID_STATE - invalid state during data processing or allocation failure
- *     - esp_err_t ESP_ERR_NOT_FOUND - the requested slave is not found (not connected or not configured)
- *     - esp_err_t ESP_ERR_TIMEOUT - operation timed out and no response from slave
- *     - esp_err_t ESP_ERR_NOT_SUPPORTED - the request command is not supported by slave
- *     - esp_err_t ESP_ERR_NOT_FOUND - the parameter is not found in the parameter description table
- *     - esp_err_t ESP_FAIL - slave returned an exception or other failure
+ *     - ESP_OK - request was successful and value buffer contains
+ *                representation of actual parameter data from slave
+ *     - ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
+ *     - ESP_ERR_INVALID_RESPONSE - an invalid response from slave
+ *     - ESP_ERR_INVALID_STATE - invalid state during data processing or allocation failure
+ *     - ESP_ERR_NOT_FOUND - the characteristic is not in the description table, or the slave is not connected
+ *     - ESP_ERR_TIMEOUT - operation timed out and no response from slave
+ *     - ESP_ERR_NOT_SUPPORTED - the request command is not supported by slave
+ *     - ESP_FAIL - slave returned an exception or other failure
 */
 esp_err_t mbc_master_get_parameter_with(void *ctx, uint16_t cid, uint8_t uid, uint8_t *value, uint8_t *type);
 
@@ -384,7 +382,7 @@ esp_err_t mbc_master_get_parameter_with(void *ctx, uint16_t cid, uint8_t uid, ui
  *
  * @param[in] ctx context pointer of the initialized modbus interface
  * @param[in] cid id of the characteristic for parameter
- * @param[out] value pointer to data buffer of parameter (actual representation of json value field in binary form)
+ * @param[in] value pointer to data buffer of parameter (actual representation of json value field in binary form)
  * @param[out] type pointer to parameter type associated with the name returned from parameter lookup table.
  *
  * @return
@@ -406,7 +404,7 @@ esp_err_t mbc_master_set_parameter(void *ctx, uint16_t cid, uint8_t *value, uint
  * @param[in] ctx context pointer of the initialized modbus interface
  * @param[in] cid id of the characteristic for parameter
  * @param[in] uid unit identificator of the slave to set parameter
- * @param[out] value pointer to data buffer of parameter (actual representation of json value field in binary form)
+ * @param[in] value pointer to data buffer of parameter (actual representation of json value field in binary form)
  * @param[out] type pointer to parameter type associated with the name returned from parameter lookup table.
  *
  * @return
@@ -489,9 +487,9 @@ mb_err_enum_t mbc_reg_coils_master_cb(mb_base_t *inst, uint8_t *reg_buffer, uint
  *             Describes the size of data to keep into data instance during mapping.
  *
  * @return
- *     - esp_err_t ESP_OK - request was successful and value was saved in the slave device registers
- *     - esp_err_t ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
- *     - esp_err_t ESP_ERR_NOT_SUPPORTED - the request command is not supported by slave
+ *     - ESP_OK - conversion succeeded
+ *     - ESP_ERR_INVALID_ARG - invalid argument
+ *     - ESP_ERR_NOT_SUPPORTED - the parameter type is not supported
 */
 esp_err_t mbc_master_set_param_data(void *dest, void *src, mb_descr_type_t param_type, size_t param_size);
 
