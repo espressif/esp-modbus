@@ -72,7 +72,7 @@ As per section 4.2 of Modbus specification, "MODBUS uses a ``big-Endian`` repres
 Common Data Types Supported By Modbus Vendors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. list-table:: Table 1. Basic types used by Modbus vendors
+.. list-table:: Table: Basic types used by Modbus vendors
   :widths: 8 3 20
   :header-rows: 1
 
@@ -109,7 +109,7 @@ Common Data Types Supported By Modbus Vendors
 
 As shown in the table above, the float and double types do not fit in a 16-bit register and require several consecutive registers to be used to store the value. However, different manufacturers store the consecutive bytes in different order (not standardized). For example: The DCBA prefix means inverted Modbus format (BADC order on network format).
 
-.. list-table:: Table 2 Modbus byte order for extended types
+.. list-table:: Table: Modbus byte order for extended types
   :widths: 3 28
   :header-rows: 1
 
@@ -126,7 +126,7 @@ As shown in the table above, the float and double types do not fit in a 16-bit r
 
 The extended data types that define all possible combinations of grouped values are represented below and correspond to the ``param_type`` field of the data dictionary as described in the table below:
 
-.. list-table:: Table 3 Modbus extended data types of characteristics
+.. list-table:: Table: Modbus extended data types of characteristics
   :widths: 6 28 10
   :header-rows: 1
 

@@ -81,7 +81,7 @@ typedef struct {
  * @brief Initialize Modbus Slave controller and stack for TCP port
  *
  * @param[out] ctx context pointer of the initialized modbus interface
- * @param[in] config - pointer to configuration structure for the slave
+ * @param[in] config pointer to configuration structure for the slave
  *
  * @return
  *     - ESP_OK                 Success
@@ -95,7 +95,7 @@ esp_err_t mbc_slave_create_tcp(mb_communication_info_t *config, void **ctx);
  * @brief Initialize Modbus Slave controller and stack for Serial port
  *
  * @param[out] ctx context pointer of the initialized modbus interface
- * @param[in] config - pointer to configuration structure for the slave
+ * @param[in] config pointer to configuration structure for the slave
  *
  * @return
  *     - ESP_OK                 Success
@@ -108,7 +108,8 @@ esp_err_t mbc_slave_create_serial(mb_communication_info_t *config, void **ctx);
 /**
  * @brief Initialize Modbus Slave controller interface handle
  *
- * @param[in] ctx - pointer to slave interface data structure
+ * @param[in] ctx pointer to slave interface data structure
+ *
  */
 void mbc_slave_init_iface(void *ctx);
 
@@ -166,10 +167,10 @@ esp_err_t mbc_slave_start(void *ctx);
 esp_err_t mbc_slave_stop(void *ctx);
 
 /**
- * @brief Wait for specific event on parameter change.
+ * @brief Blocking function that waits for specific event(s) on parameter change request from master.
  *
  * @param[in] ctx context pointer of the initialized modbus interface
- * @param group Group event bit mask to wait for change
+ * @param[in] group Group event bit mask to wait for change
  *
  * @return
  *     - mb_event_group_t event bits triggered
@@ -179,7 +180,7 @@ mb_event_group_t mbc_slave_check_event(void *ctx, mb_event_group_t group);
 /**
  * @brief Get parameter information
  *
- * @param[in] ctx context pointer of the initialized modbus interface *
+ * @param[in] ctx context pointer of the initialized modbus interface
  * @param[out] reg_info parameter info structure
  * @param[in] timeout Timeout in milliseconds to read information from
  *                    parameter queue
@@ -194,8 +195,8 @@ esp_err_t mbc_slave_get_param_info(void *ctx, mb_param_info_t *reg_info, uint32_
 /**
  * @brief Set Modbus area descriptor
  *
- * @param[in] ctx context pointer of the initialized modbus interface *
- * @param descr_data Modbus registers area descriptor structure
+ * @param[in] ctx context pointer of the initialized modbus interface
+ * @param[in] descr_data Modbus registers area descriptor structure
  *
  * @return
  *     - ESP_OK: The appropriate descriptor is set
@@ -209,10 +210,10 @@ esp_err_t mbc_slave_set_descriptor(void *ctx, mb_register_area_descriptor_t desc
  * @brief Set Modbus slave identificator
  *
  * @param[in] ctx context pointer of the initialized modbus interface
- * @param[in] uid - unit identifier (short slave address) for Modbus slave
- * @param[in] is_running - Modbus slave running status
- * @param[in] data_ptr - pointer to data buffer for extended context (vendor specific)
- * @param[in] data_len - length of data buffer (the length of the extended context)
+ * @param[in] uid unit identifier (short slave address) for Modbus slave
+ * @param[in] is_running Modbus slave running status
+ * @param[in] data_ptr pointer to data buffer for extended context (vendor specific)
+ * @param[in] data_len length of data buffer (the length of the extended context)
  *
  * @return
  *     - ESP_OK: The appropriate identificator is set
@@ -221,7 +222,7 @@ esp_err_t mbc_slave_set_descriptor(void *ctx, mb_register_area_descriptor_t desc
 esp_err_t mbc_set_slave_id(void *ctx, uint8_t uid, bool is_running, uint8_t const *data_ptr, uint8_t data_len);
 
 /**
- * @brief Get slave identificator from the modbus object.
+ * @brief Get slave identifier from the Modbus object.
  *
  * This function is used to get the Slave ID array for modbus object.
  *
@@ -287,7 +288,7 @@ mb_err_enum_t mbc_reg_discrete_slave_cb(mb_base_t *inst, uint8_t *reg_buffer, ui
  * @param[in] inst the pointer of the initialized modbus base
  * @param[in] reg_buffer input buffer of registers
  * @param[in] address - start address of register
- * @param[in] n_coils - number of discrete registers
+ * @param[in] n_coils - number of coil registers
  * @param[in] mode - parameter access mode (MB_REG_READ, MB_REG_WRITE)
  *
  * @return

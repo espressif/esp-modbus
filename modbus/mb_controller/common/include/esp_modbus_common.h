@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2020-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2020-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -125,7 +125,7 @@ typedef enum {
     MB_PORT_TCP_MASTER,             /*!< Modbus port type TCP master. */
     MB_PORT_TCP_SLAVE,              /*!< Modbus port type TCP slave. */
     MB_PORT_COUNT,                  /*!< Modbus port count. */
-    MB_PORT_INACTIVE = 0xFF
+    MB_PORT_INACTIVE = 0xFF         /*!< Inactive or uninitialized port. */
 } mb_port_type_t;
 
 /**
@@ -140,7 +140,7 @@ typedef enum {
     MB_EVENT_COILS_RD = BIT5,               /*!< Modbus Event Read Coils. */
     MB_EVENT_DISCRETE_RD = BIT6,            /*!< Modbus Event Read Discrete bits. */
     MB_EVENT_STACK_STARTED = BIT7,          /*!< Modbus Event Stack started */
-    MB_EVENT_STACK_CONNECTED = BIT8         /*!< Modbus Event Stack started */
+    MB_EVENT_STACK_CONNECTED = BIT8         /*!< Modbus Event Stack connected */
 } mb_event_group_t;
 
 /**
@@ -151,9 +151,9 @@ typedef enum {
     MB_PARAM_INPUT,                     /*!< Modbus Input register. */
     MB_PARAM_COIL,                      /*!< Modbus Coils. */
     MB_PARAM_DISCRETE,                  /*!< Modbus Discrete bits. */
-    MB_PARAM_COUNT,
+    MB_PARAM_COUNT,                     /*!< Number of standard parameter types. */
     MB_PARAM_CUSTOM,                    /*!< Modbus custom commands (is not counted in area descriptors). */
-    MB_PARAM_UNKNOWN = 0xFF
+    MB_PARAM_UNKNOWN = 0xFF             /*!< Unknown parameter type. */
 } mb_param_type_t;
 
 typedef enum mb_comm_mode_enum mb_mode_type_t;
@@ -195,7 +195,7 @@ typedef union {
 } mb_communication_info_t;
 
 /**
- * common interface method types
+ * @brief Common interface method types
  */
 typedef esp_err_t (*iface_create_fp)(mb_communication_info_t *, void **);   /*!< Interface method create */
 typedef esp_err_t (*iface_method_default_fp)(void *ctx);                    /*!< Interface method default prototype */
@@ -209,17 +209,17 @@ typedef struct {
 
 /**
  * @brief The function registers the new function handler for specified command
- *        and allows to override the existing handler for the the controller object.
+ *        and allows to override the existing handler for the controller object.
  *
  * @param[in] ctx context pointer to the controller object (master or slave)
  * @param[in] func_code the function code for the handler
  * @param[in] handler the pointer to function handler being used for command
  *
  * @return
- *     - esp_err_t ESP_OK - the function handler is correctly set the handler
- *     - esp_err_t ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
- *     - esp_err_t ESP_ERR_INVALID_STATE - can not register non-existent handler or can not
- *     - esp_err_t ESP_ERR_NOT_FOUND - the requested slave is not found (not connected or not configured)
+ *     - ESP_OK - the function handler is set
+ *     - ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
+ *     - ESP_ERR_INVALID_STATE - cannot register the handler or incorrect configuration
+ *     - ESP_ERR_NOT_FOUND - handler table entry is not found
 */
 esp_err_t mbc_set_handler(void *ctx, uint8_t func_code, mb_fn_handler_fp handler);
 
@@ -231,9 +231,9 @@ esp_err_t mbc_set_handler(void *ctx, uint8_t func_code, mb_fn_handler_fp handler
  * @param[out] handler the pointer to function handler being returned
  *
  * @return
- *     - esp_err_t ESP_OK - the function handler is returned
- *     - esp_err_t ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
- *       esp_err_t ESP_ERR_INVALID_STATE - can not register non-existent handler or incorrect configuration
+ *     - ESP_OK - the function handler is returned
+ *     - ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
+ *     - ESP_ERR_INVALID_STATE - cannot get the handler or incorrect configuration
 */
 esp_err_t mbc_get_handler(void *ctx, uint8_t func_code, mb_fn_handler_fp *handler);
 
@@ -244,9 +244,9 @@ esp_err_t mbc_get_handler(void *ctx, uint8_t func_code, mb_fn_handler_fp *handle
  * @param[in] func_code the function code for the handler
  *
  * @return
- *     - esp_err_t ESP_OK - the function handler is deleted
- *     - esp_err_t ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
- *       esp_err_t ESP_ERR_INVALID_STATE - can not register non-existent handler or incorrect configuration
+ *     - ESP_OK - the function handler is deleted
+ *     - ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
+ *     - ESP_ERR_INVALID_STATE - cannot delete the handler or incorrect configuration
 */
 esp_err_t mbc_delete_handler(void *ctx, uint8_t func_code);
 
@@ -257,9 +257,9 @@ esp_err_t mbc_delete_handler(void *ctx, uint8_t func_code);
  * @param[out] count the pointer to returned counter
  *
  * @return
- *     - esp_err_t ESP_OK - the function handler is returned in the
- *     - esp_err_t ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
- *       esp_err_t ESP_ERR_INVALID_STATE - can not register non-existent handler or incorrect configuration
+ *     - ESP_OK - the handler count is returned
+ *     - ESP_ERR_INVALID_ARG - invalid argument of function or parameter descriptor
+ *     - ESP_ERR_INVALID_STATE - cannot get the handler count or incorrect configuration
 */
 esp_err_t mbc_get_handler_count(void *ctx, uint16_t *count);
 

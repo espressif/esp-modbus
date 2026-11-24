@@ -10,7 +10,7 @@ If the examples do not work as expected and slave and master boards are not able
     E (1692332) MB_CONTROLLER_MASTER: mbc_master_get_parameter(111): SERIAL master get parameter failure error=(0x107) (ESP_ERR_TIMEOUT).
 
 
-.. list-table:: Table 5 Modbus error codes and troubleshooting
+.. list-table:: Table: Modbus error codes and troubleshooting
   :widths: 5 30 65
   :header-rows: 1
 
@@ -33,10 +33,10 @@ If the examples do not work as expected and slave and master boards are not able
     - ``ESP_ERR_INVALID_STATE`` - Critical failure or FSM sequence failure or master FSM is busy processing previous request.
     - Make sure your physical connection is working properly. Increase task stack size and check Modbus initialization sequence.
 
-Application Example
--------------------
+Application Examples
+--------------------
 
-The examples below demonstrate the library port for serial, TCP slave and master implementations accordingly. The selection of stack is performed through KConfig menu option "Enable Modbus stack support ..." for appropriate communication mode and related configuration keys.
+The examples below demonstrate the library port for serial, TCP, and gateway implementations accordingly. The selection of stack is performed through Kconfig menu option "Enable Modbus stack support ..." for appropriate communication mode and related configuration keys.
 
 .. _example_basic_master:
 
@@ -62,22 +62,18 @@ The examples below demonstrate the library port for serial, TCP slave and master
 
 - `Modbus TCP slave example <https://github.com/espressif/esp-modbus/tree/main/examples/tcp/mb_tcp_slave>`__
 
-.. _example_mb_tcp_slave2serial_master:
+.. _examples_gateway_folder:
 
-- `Modbus TCP-to-serial gateway example <https://github.com/espressif/esp-modbus/tree/main/examples/gateways/mb_tcp_slave2serial_master>`__
-
+- `Modbus gateway folder examples <https://github.com/espressif/esp-modbus/tree/main/examples/gateways>`__
 
 Please refer to the specific example README.md for details.
 
 .. _modbus_organization:
 
-Protocol References
--------------------
+Protocol and API References
+---------------------------
 
-    - `Modbus Organization with protocol specifications <https://modbus.org/specs.php>`__
-
-API Reference
--------------
+    - `Modbus Organization with protocol specifications <https://www.modbus.org/specifications>`__
 
 .. include-build-file:: inc/esp_modbus_common.inc
 .. include-build-file:: inc/esp_modbus_master.inc
