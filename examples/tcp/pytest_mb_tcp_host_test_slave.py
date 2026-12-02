@@ -73,10 +73,14 @@ def test_modbus_tcp_host_to_slave_communication(
     )
     try:
         # Ensure the Slave test is started correctly and ready for requests
-        if dut.send_message_start_dut():
-            logger.info(
-                f"The DUT is ready for connection with the name: {dut.dut_get_name()}"
+        if not dut.send_message_start_dut():
+            raise RuntimeError(
+                f"Failed to start modbus instances on {dut.dut_get_name()}"
             )
+        dut.dut_wait_tcp_listener()
+        logger.info(
+            f"The DUT is ready for connection with the name: {dut.dut_get_name()}"
+        )
         logger.info(
             f"Start test for the slave: {app_path}, {dut_slave_ip_address}:{dut_slave_ip_port}"
         )

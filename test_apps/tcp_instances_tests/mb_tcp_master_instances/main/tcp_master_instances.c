@@ -1,8 +1,11 @@
 /*
- * SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Unlicense OR CC0-1.0
  */
+#include <stdlib.h>
+#include <string.h>
+
 #include "unity.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
@@ -23,6 +26,7 @@
 
 #include "protocol_examples_common.h"
 #include "esp_event.h"
+#include "mb_console.h"
 
 #if __has_include("unity_test_utils.h")
 // unity test utils are used
@@ -33,6 +37,7 @@
 #endif
 
 #define TEST_TCP_PORT_NUM1              (1502)
+#define MB_CMD_CONFIGURATION_TOUT_MS    (120000)
 #define TEST_TCP_TASK_TIMEOUT_MS        (160000)
 #define TEST_TCP_MASTER_SEND_TOUT_US    (500)
 #define TEST_TASK_START_TIMEOUT     (10000 / portTICK_PERIOD_MS)
@@ -277,11 +282,19 @@ const mb_parameter_descriptor_t descriptors[] = {
 // The number of parameters in the table
 const uint16_t num_descriptors = (sizeof(descriptors) / sizeof(descriptors[0]));
 
+#if CONFIG_MB_SLAVE_IP_FROM_STDIN
+char *slave_tcp_addr_table[] = {
+    "FROM_STDIN",
+    "FROM_STDIN",
+    NULL
+};
+#else
 const char *slave_tcp_addr_table[] = {
     "01;mb_slave_tcp_01;1502",      // Corresponds to characteristic MB_DEVICE_ADDR1
-    "200;mb_slave_tcp_c8;502",     // Corresponds to characteristic MB_DEVICE_ADDR2
+    "02;mb_slave_tcp_02;502",       // Corresponds to characteristic MB_DEVICE_ADDR2
     NULL                            // End of table condition (must be included)
 };
+#endif
 
 static esp_err_t test_tcp_services_init(void **pnetif)
 {
@@ -328,12 +341,37 @@ static esp_err_t test_tcp_services_init(void **pnetif)
     if (pnetif) {
         *pnetif = get_example_netif();
     }
+#if CONFIG_MB_SLAVE_IP_FROM_STDIN
+#if CONFIG_MB_CONSOLE_HELPER_ENABLED
+    mb_console_init();
+    result = mb_console_register_configs(slave_tcp_addr_table);
+    ESP_RETURN_ON_FALSE((result == ESP_OK), ESP_ERR_INVALID_STATE,
+                        TAG,
+                        "Could not init CONFIG mode, returns(0x%x).",
+                        (int)result);
+    if (!mb_console_event_check(MB_CMD_CONFIG_END, MB_CMD_CONFIGURATION_TOUT_MS)) {
+        ESP_LOGE(TAG, "Configuration timeout reached.");
+        return ESP_ERR_NOT_FOUND;
+    }
+#else
+#error "MB_CONSOLE_HELPER_ENABLED is required to set slave addresses from stdin."
+#endif
+#endif
     return ESP_OK;
 }
 
 static esp_err_t test_tcp_services_destroy(void)
 {
     esp_err_t err = ESP_OK;
+
+#if CONFIG_MB_SLAVE_IP_FROM_STDIN
+    for (int i = 0; slave_tcp_addr_table[i] != NULL; i++) {
+        if (strcmp(slave_tcp_addr_table[i], "FROM_STDIN") != 0) {
+            free(slave_tcp_addr_table[i]);
+        }
+        slave_tcp_addr_table[i] = "FROM_STDIN";
+    }
+#endif
 
     err = example_disconnect();
     ESP_RETURN_ON_FALSE((err == ESP_OK), ESP_ERR_INVALID_STATE,

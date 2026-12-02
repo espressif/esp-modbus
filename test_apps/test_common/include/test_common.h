@@ -30,7 +30,7 @@
 // Enumeration of modbus slave addresses accessed by master device
 enum {
     MB_DEVICE_ADDR1 = 01,
-    MB_DEVICE_ADDR2 = 200
+    MB_DEVICE_ADDR2 = 2
 };
 
 // Enumeration of all supported CIDs for device (used in parameter definition table)

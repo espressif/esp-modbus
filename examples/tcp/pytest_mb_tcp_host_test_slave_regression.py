@@ -12,8 +12,6 @@ import pytest
 from conftest import ModbusTestDut, Stages
 from robot import run
 
-import pexpect
-
 TEST_DIR = os.path.abspath(os.path.dirname(__file__))
 TEST_ROBOT_DIR = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "../../tools/robot")
@@ -77,21 +75,17 @@ def test_modbus_tcp_host_to_slave_bbp(app_path: str, dut: ModbusTestDut) -> None
     )
     try:
         # Ensure the Slave test is started correctly and ready for requests
-        if dut.send_message_start_dut():
-            logger.info(
-                f"The DUT is ready for connection with the name: {dut.dut_get_name()}"
+        if not dut.send_message_start_dut():
+            raise RuntimeError(
+                f"Failed to start modbus instances on {dut.dut_get_name()}"
             )
+        dut.dut_wait_tcp_listener()
+        logger.info(
+            f"The DUT is ready for connection with the name: {dut.dut_get_name()}"
+        )
         logger.info(
             f"Start test for the slave: {app_path}, {dut_slave_ip_address}:{dut_slave_ip_port}"
         )
-        try:
-            dut.expect(
-                r"I \(([0-9]+)\) [a-z\.]+: Socket \((#[0-9]+)\), listener  on port: ([0-9]+), errno=[0-9]+",
-                timeout=10,
-            )
-            logging.info(f"DUT is ready for test: {dut.dut_get_name()}.")
-        except pexpect.TIMEOUT:
-            logging.error(f"Timeout waiting start {dut.dut_get_name()} fail.")
 
         return_code = run(
             f"{TEST_ROBOT_DIR}/{ROBOT_SUITE_NAME}.robot",

@@ -70,7 +70,7 @@ const uint16_t num_descriptors = (sizeof(descriptors) / sizeof(descriptors[0]));
 
 const char *slave_tcp_addr_table[] = {
     "01;mb_slave_tcp_01;1502",      // Corresponds to characteristic MB_DEVICE_ADDR1
-    "200;mb_slave_tcp_c8;502",     // Corresponds to characteristic MB_DEVICE_ADDR2
+    "02;mb_slave_tcp_02;502",       // Corresponds to characteristic MB_DEVICE_ADDR2
     NULL                            // End of table condition (must be included)
 };
 
