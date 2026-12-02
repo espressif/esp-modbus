@@ -116,6 +116,17 @@ def test_modbus_tcp_communication(dut: Tuple[ModbusTestDut, ModbusTestDut]) -> N
     logger.info("DUT: %s start.", dut_master.dut_get_name())
     logger.info("DUT: %s start.", dut_slave.dut_get_name())
 
+    slave_ip = dut_slave.dut_get_ip()
+    logger.info("DUT slave IP: %s", slave_ip)
+    if dut_master.app.sdkconfig.get("MB_SLAVE_IP_FROM_STDIN"):
+        assert slave_ip is not None
+        dut_master.expect(dut_master.TEST_IP_PROMPT, timeout=120)
+        dut_master.write(r"IP 0={};1502\r\n".format(slave_ip))
+        # Second prompt: Waiting IP(1) from stdin
+        dut_master.expect(dut_master.TEST_IP_PROMPT, timeout=20)
+        dut_master.write(r"IP 1={};502\r\n".format(slave_ip))
+        dut_master.expect(r"All 2 configs are set", timeout=20)
+
     dut_slave.dut_test_start(dictionary=pattern_dict_slave)
     dut_master.dut_test_start(dictionary=pattern_dict_master)
 

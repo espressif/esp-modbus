@@ -81,7 +81,7 @@ TEST_TEAR_DOWN(modbus_adapter_tcp)
 
 const char *slave_tcp_addr_table[] = {
     "01;mb_slave_tcp_01;1502",      // Corresponds to characteristic MB_DEVICE_ADDR1 "mb_slave_tcp_01"
-    "200;mb_slave_tcp_c8;1502",     // Corresponds to characteristic MB_DEVICE_ADDR2 "mb_slave_tcp_C8"
+    "02;mb_slave_tcp_02;1502",      // Corresponds to characteristic MB_DEVICE_ADDR2
     NULL                            // End of table condition (must be included)
 };
 

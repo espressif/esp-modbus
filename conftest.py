@@ -300,7 +300,9 @@ class MbObject:
 class ModbusTestDut(IdfDut):
     TEST_START_PROMPT = r"I\s\(([0-9]+)\) mb_console: (Start modbus instances)"
     TEST_IP_PROMPT = r"Waiting IP\(([0-9]{1,2})\) from stdin:"
-    TEST_IP_ADDRESS_REGEXP = r"I \([0-9]+\) [a-z_]+: [A-Za-z\-]* IPv4 [A-Za-z\"_:\s]*address: ([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})"
+    TEST_WAITING_IP_REGEXP = r"Waiting for IP"
+    TEST_IP_ADDRESS_REGEXP = r"I \([0-9]+\) [a-z_]+: [A-Za-z\-]* IPv4 [A-Za-z\"_:\s]*address: ([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}),"
+    TEST_TCP_LISTENER_REGEXP = r"I \(([0-9]+)\) [a-z\.]+: Socket \((#[0-9]+)\), listener  on port: ([0-9]+), errno=[0-9]+"
     TEST_APP_NAME = r"I \([0-9]+\) [a-z_]+: Project name:\s+([_a-z0-9]*)"
     TEST_OBJECT_ID = re.compile(rb"^0x[0-9a-fA-F]{8,16}$")
 
@@ -539,7 +541,7 @@ class ModbusTestDut(IdfDut):
         self.logger.info(f"Sending start message to {self.dut_get_name()}")
         self.write("mb start instances\n")
         try:
-            self.expect(self.TEST_START_PROMPT, timeout=2)
+            self.expect(self.TEST_START_PROMPT, timeout=self.TEST_PROMPT_TOUT)
         except pexpect.TIMEOUT:
             self.logger.error("Timeout waiting for start prompt confirmation.")
             result = False
@@ -585,12 +587,29 @@ class ModbusTestDut(IdfDut):
     def dut_get_ip(self) -> Optional[str]:
         """The function gets IP address from log"""
         if self.ip_address is None:
+            try:
+                self.expect(
+                    self.TEST_WAITING_IP_REGEXP, timeout=self.TEST_EXPECT_STR_TIMEOUT
+                )
+            except pexpect.TIMEOUT:
+                self.logger.info(
+                    "Did not see waiting-for-IP log; matching the address line directly"
+                )
             expect_address = self.expect(
                 self.TEST_IP_ADDRESS_REGEXP, timeout=self.TEST_EXPECT_STR_TIMEOUT
             )
             if isinstance(expect_address, Match):
                 self.ip_address = expect_address.group(1).decode("ascii")
         return self.ip_address
+
+    def dut_wait_tcp_listener(self, timeout: int = TEST_PROMPT_TOUT) -> None:
+        """Wait until the DUT TCP slave is listening."""
+        try:
+            self.expect(self.TEST_TCP_LISTENER_REGEXP, timeout=timeout)
+        except pexpect.TIMEOUT as exc:
+            raise RuntimeError(
+                f"{self.dut_get_name()} TCP listener did not start"
+            ) from exc
 
     def dut_get_name(self) -> Optional[str]:
         """The function gets project name from log"""

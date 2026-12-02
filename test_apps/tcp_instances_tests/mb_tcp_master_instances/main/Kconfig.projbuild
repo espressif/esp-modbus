@@ -35,6 +35,20 @@ menu "Modbus Test Configuration"
         help
             Modbus test leak warning level.
 
+    choice MB_SLAVE_IP_RESOLVER
+        prompt "Select method to resolve slave IP addresses"
+        default MB_MDNS_IP_RESOLVER
+        help
+            Select how the master builds the slave address table.
+
+        config MB_MDNS_IP_RESOLVER
+            bool "Resolve Modbus slave addresses using mDNS"
+
+        config MB_SLAVE_IP_FROM_STDIN
+            bool "Configure Modbus slave addresses from stdin"
+            select MB_CONSOLE_HELPER_ENABLED
+    endchoice
+
     config MB_TEST_LEAK_CRITICAL_LEVEL
         int "Modbus test leak critical level"
         range 4 1024
