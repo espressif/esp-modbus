@@ -19,6 +19,7 @@ typedef struct {
     mb_tcp_opts_t tcp_opts;
     uint8_t ptemp_buf[MB_TCP_BUFF_MAX_SIZE];
     port_driver_t *drv_obj;
+    bool initial_connect_done;
 } mbm_tcp_port_t;
 
 /* ----------------------- Static variables & functions ----------------------*/
@@ -120,6 +121,7 @@ mb_err_enum_t mbm_port_tcp_create(mb_tcp_opts_t *tcp_opts, mb_port_base_t **port
     MB_GOTO_ON_FALSE(((err == ESP_OK) && ptcp->drv_obj), MB_EILLSTATE, error,
                      TAG, "mb tcp port driver event handlers registration failed, err = (%x).", (int)err);
 
+    ptcp->tcp_opts = *tcp_opts;
     ptcp->drv_obj->network_iface_ptr = tcp_opts->ip_netif_ptr;
     ptcp->drv_obj->mb_proto = tcp_opts->mode;
     ptcp->drv_obj->port = tcp_opts->port;
@@ -216,6 +218,164 @@ void mbm_port_tcp_disable(mb_port_base_t *inst)
     (void)mb_drv_wait_status_flag(port_obj->drv_obj, MB_FLAG_DISCONNECTED, pdMS_TO_TICKS(MB_RECONNECT_TIME_MS));
 }
 
+static bool mbm_node_reconnect_due(const mb_node_info_t *node_ptr)
+{
+    const int64_t elapsed_us = port_get_timestamp() - node_ptr->send_time;
+    return (elapsed_us >= ((int64_t)MB_RECONNECT_TIME_MS * 1000));
+}
+
+static void mbm_node_connected(void *ctx, mb_node_info_t *node_ptr)
+{
+    port_driver_t *drv_obj = MB_GET_DRV_PTR(ctx);
+
+    (void)port_set_blocking(node_ptr, true);
+    MB_FD_SET(node_ptr->sock_id, &drv_obj->conn_set);
+    mb_drv_lock(ctx);
+    drv_obj->node_conn_count++;
+    node_ptr->send_time = port_get_timestamp();
+    node_ptr->recv_time = node_ptr->send_time;
+    mb_drv_unlock(ctx);
+    MB_SET_NODE_STATE(node_ptr, MB_SOCK_STATE_CONNECTED);
+    (void)port_keep_alive_enable(node_ptr->sock_id, CONFIG_FMB_TCP_KEEP_ALIVE_TOUT_SEC);
+    ESP_LOGI(TAG, "%p, slave: #%d, sock:%d, IP: %s, is connected.",
+             ctx, node_ptr->index, node_ptr->sock_id, node_ptr->addr_info.ip_addr_str);
+    ESP_LOGD(TAG, "Opened/connected: %u, %u.",
+             (unsigned)drv_obj->mb_node_open_count, (unsigned)drv_obj->node_conn_count);
+    if (drv_obj->mb_node_open_count == drv_obj->node_conn_count) {
+        ((mbm_tcp_port_t *)drv_obj->parent)->initial_connect_done = true;
+        if (drv_obj->event_cbs.on_conn_done_cb) {
+            drv_obj->event_cbs.on_conn_done_cb(drv_obj->event_cbs.arg);
+        }
+        ESP_LOGI(TAG, "%p, Connected: %u, %u, start polling.",
+                 ctx, (unsigned)drv_obj->mb_node_open_count, (unsigned)drv_obj->node_conn_count);
+        mb_drv_set_status_flag(ctx, MB_FLAG_CONNECTED);
+    } else {
+        mb_drv_clear_status_flag(ctx, MB_FLAG_CONNECTED);
+    }
+}
+
+static void mbm_node_disconnected(void *ctx, mb_node_info_t *node_ptr)
+{
+    port_driver_t *drv_obj = MB_GET_DRV_PTR(ctx);
+
+    if ((node_ptr->sock_id > 0) && MB_FD_ISSET(node_ptr->sock_id, &drv_obj->conn_set)) {
+        MB_FD_CLR(node_ptr->sock_id, &drv_obj->conn_set);
+        mb_drv_lock(ctx);
+        if (drv_obj->node_conn_count) {
+            drv_obj->node_conn_count--;
+        }
+        mb_drv_unlock(ctx);
+    }
+    port_close_connection(node_ptr);
+    if (drv_obj->node_conn_count != drv_obj->mb_node_open_count) {
+        mb_drv_clear_status_flag(ctx, MB_FLAG_CONNECTED);
+    }
+}
+
+static void mbm_do_connect_phase(void *ctx, mb_node_info_t *node_ptr)
+{
+    port_driver_t *drv_obj = MB_GET_DRV_PTR(ctx);
+    mb_sock_state_t state;
+    err_t err;
+
+    if (!node_ptr || !MB_FD_ISSET(node_ptr->index, &drv_obj->open_set)) {
+        return;
+    }
+    state = MB_GET_NODE_STATE(node_ptr);
+    if (state >= MB_SOCK_STATE_CONNECTED || state < MB_SOCK_STATE_RESOLVED) {
+        return;
+    }
+    if ((state == MB_SOCK_STATE_CONNECTING) && (node_ptr->sock_id > 0) && mbm_node_reconnect_due(node_ptr)) {
+        ESP_LOGW(TAG, "%p, slave: #%d, connect timeout, retry.", ctx, node_ptr->index);
+        mbm_node_disconnected(ctx, node_ptr);
+        node_ptr->send_time = port_get_timestamp();
+        return;
+    }
+    if ((state == MB_SOCK_STATE_CONNECTING) && (node_ptr->sock_id > 0)) {
+        err = port_check_alive(node_ptr, MB_TCP_CHECK_ALIVE_TOUT_MS);
+    } else {
+        ESP_LOGD(TAG, "%p, connection phase, slave: #%d(%d) [%s].",
+                 ctx, node_ptr->index, node_ptr->sock_id, node_ptr->addr_info.ip_addr_str);
+        err = port_connect(ctx, node_ptr);
+    }
+    switch (err) {
+    case ERR_OK:
+        mbm_node_connected(ctx, node_ptr);
+        break;
+    case ERR_INPROGRESS:
+        if (MB_GET_NODE_STATE(node_ptr) != MB_SOCK_STATE_CONNECTING) {
+            ESP_LOGD(TAG, "%p, slave: #%d, sock:%d, IP:%s, connection is in progress.",
+                     ctx, node_ptr->index, node_ptr->sock_id, node_ptr->addr_info.ip_addr_str);
+            MB_SET_NODE_STATE(node_ptr, MB_SOCK_STATE_CONNECTING);
+            node_ptr->send_time = port_get_timestamp();
+        }
+        break;
+    default:
+        ESP_LOGW(TAG, "Modbus connection phase, slave: %d (%s), connection error (%d).",
+                 node_ptr->index, node_ptr->addr_info.ip_addr_str, (int)err);
+        mbm_node_disconnected(ctx, node_ptr);
+        node_ptr->send_time = port_get_timestamp();
+        break;
+    }
+}
+
+static void mbm_kick_node_connection(void *ctx, mb_node_info_t *node_ptr)
+{
+    port_driver_t *drv_obj = MB_GET_DRV_PTR(ctx);
+    mb_sock_state_t state;
+
+    if (!node_ptr || !MB_FD_ISSET(node_ptr->index, &drv_obj->open_set)) {
+        return;
+    }
+    state = MB_GET_NODE_STATE(node_ptr);
+    if ((state >= MB_SOCK_STATE_CONNECTED) || !mbm_node_reconnect_due(node_ptr)) {
+        return;
+    }
+    if (state == MB_SOCK_STATE_CONNECTING) {
+        DRIVER_SEND_EVENT(ctx, MB_EVENT_CONNECT, node_ptr->index);
+        return;
+    }
+    node_ptr->send_time = port_get_timestamp();
+    if (state == MB_SOCK_STATE_OPENED) {
+        DRIVER_SEND_EVENT(ctx, MB_EVENT_RESOLVE, node_ptr->index);
+    } else {
+        DRIVER_SEND_EVENT(ctx, MB_EVENT_CONNECT, node_ptr->index);
+    }
+}
+
+static void mbm_progress_pending_connections(void *ctx)
+{
+    port_driver_t *drv_obj = MB_GET_DRV_PTR(ctx);
+    mb_status_flags_t status = mb_drv_wait_status_flag(drv_obj, MB_FLAG_DISCONNECTED, 0);
+
+    if (status & MB_FLAG_DISCONNECTED) {
+        return;
+    }
+    for (int fd = 0; fd < MB_MAX_FDS; fd++) {
+        mb_node_info_t *node_ptr = mb_drv_get_node(drv_obj, fd);
+        if (!node_ptr || !MB_FD_ISSET(node_ptr->index, &drv_obj->open_set)) {
+            continue;
+        }
+        mb_sock_state_t state = MB_GET_NODE_STATE(node_ptr);
+        if (state >= MB_SOCK_STATE_CONNECTED) {
+            continue;
+        }
+        if (state == MB_SOCK_STATE_CONNECTING) {
+            mbm_do_connect_phase(ctx, node_ptr);
+            continue;
+        }
+        if (!mbm_node_reconnect_due(node_ptr)) {
+            continue;
+        }
+        node_ptr->send_time = port_get_timestamp();
+        if (state == MB_SOCK_STATE_OPENED) {
+            DRIVER_SEND_EVENT(ctx, MB_EVENT_RESOLVE, node_ptr->index);
+        } else {
+            mbm_do_connect_phase(ctx, node_ptr);
+        }
+    }
+}
+
 bool mbm_port_tcp_recv_data(mb_port_base_t *inst, uint8_t **frame, uint16_t *length)
 {
     mbm_tcp_port_t *port_obj = __containerof(inst, mbm_tcp_port_t, base);
@@ -260,23 +420,27 @@ bool mbm_port_tcp_send_data(mb_port_base_t *inst, uint8_t address, uint8_t *fram
     // get slave descriptor from its address
     mb_node_info_t *info_ptr = mb_drv_get_node_info_from_addr(port_obj->drv_obj, address);
 
-    bool all_nodes_connected = mb_drv_wait_status_flag(port_obj->drv_obj, MB_FLAG_CONNECTED, pdMS_TO_TICKS(MB_RECONNECT_TIME_MS));
+    bool connections_ready = port_obj->tcp_opts.start_disconnected ||
+                             (bool)mb_drv_wait_status_flag(port_obj->drv_obj, MB_FLAG_CONNECTED, pdMS_TO_TICKS(MB_RECONNECT_TIME_MS));
 
-    MB_RETURN_ON_FALSE((all_nodes_connected && info_ptr && (MB_GET_NODE_STATE(info_ptr) >= MB_SOCK_STATE_CONNECTED)),
-                       false, TAG, "The node UID #%d, is not connected.", address);
-
-    if (info_ptr && frame) {
-        // Apply TID field to the frame before send
-        MB_TCP_MBAP_SET_FIELD(frame, MB_TCP_TID, info_ptr->tid_counter);
-        frame[MB_TCP_UID] = (uint8_t)(info_ptr->addr_info.uid);
+    if (!connections_ready || !info_ptr || (MB_GET_NODE_STATE(info_ptr) < MB_SOCK_STATE_CONNECTED)) {
+        if (info_ptr) {
+            mbm_kick_node_connection(port_obj->drv_obj, info_ptr);
+        }
+        ESP_LOGD(TAG, "The node UID #%d, is not connected.", address);
+        return false;
     }
+
+    // Apply TID field to the frame before send
+    MB_TCP_MBAP_SET_FIELD(frame, MB_TCP_TID, info_ptr->tid_counter);
+    frame[MB_TCP_UID] = (uint8_t)(info_ptr->addr_info.uid);
 
     ESP_LOGD(TAG, "%p,  send fd: %d, sock_id: %d[%s], %p, len: %d",
              port_obj->drv_obj, info_ptr->fd, info_ptr->sock_id, info_ptr->addr_info.ip_addr_str, frame, length);
 
     // Write data to the modbus driver send queue of the slave
     int write_length = mb_drv_write(port_obj->drv_obj, info_ptr->fd, frame, length);
-    if (write_length) {
+    if (write_length > 0) {
         frame_sent = true;
     } else {
         ESP_LOGE(TAG, "mbm_write fail, returns %d.", write_length);
@@ -332,11 +496,8 @@ mb_uid_info_t *mbm_port_tcp_get_slave_info(mb_port_base_t *inst, uint8_t uid, mb
     if (MB_GET_NODE_STATE(node_ptr) >= exp_state) {
         addr_info = &node_ptr->addr_info;
     } else {
-        ESP_LOGW(TAG, "Node #%d (uid=%u) is unreachable — attempting to re-establish the connection.", node_ptr->index, node_ptr->addr_info.uid);
-        if ((node_ptr->sock_id < 0) && MB_FD_ISSET(node_ptr->index, &port_obj->drv_obj->open_set)) {
-            // Try to restore node connection as soon as possible
-            DRIVER_SEND_EVENT(port_obj->drv_obj, MB_EVENT_RESOLVE, node_ptr->index);
-        }
+        ESP_LOGD(TAG, "Node #%d (uid=%u) is unreachable.", node_ptr->index, node_ptr->addr_info.uid);
+        mbm_kick_node_connection(port_obj->drv_obj, node_ptr);
     }
 
     return addr_info;
@@ -409,13 +570,11 @@ MB_EVENT_HANDLER(mbm_on_resolve)
                     ESP_LOGI(TAG, "%p, slave: %d, resolved with IP:%s.", ctx, (int)fd, pslave->addr_info.ip_addr_str);
                     MB_SET_NODE_STATE(pslave, MB_SOCK_STATE_RESOLVED);
                     DRIVER_SEND_EVENT(ctx, MB_EVENT_CONNECT, pslave->index);
-                } else {
-                    // continue resolve while not resolved
-                    DRIVER_SEND_EVENT(ctx, MB_EVENT_RESOLVE, pslave->index);
+                } else if (!((mbm_tcp_port_t *)drv_obj->parent)->initial_connect_done) {
+                    pslave->send_time = port_get_timestamp() - ((int64_t)MB_RECONNECT_TIME_MS * 1000);
                 }
 #else
                 ESP_LOGE(TAG, "%p, slave: %d, IP:%s, mdns service is not supported.", ctx, (int)fd, pslave->addr_info.node_name_str);
-                DRIVER_SEND_EVENT(ctx, MB_EVENT_RESOLVE, pslave->index);
 #endif
             }
         }
@@ -441,91 +600,17 @@ MB_EVENT_HANDLER(mbm_on_resolve)
 MB_EVENT_HANDLER(mbm_on_connect)
 {
     port_driver_t *drv_obj = MB_GET_DRV_PTR(ctx);
-    mb_node_info_t *node_ptr = NULL;
     mb_event_info_t *event_info = (mb_event_info_t *)data;
     ESP_LOGD(TAG, "%s  %s: fd: %d", (char *)base, __func__, (int)event_info->opt_fd);
-    err_t err = ERR_CONN;
     if (MB_CHECK_FD_RANGE(event_info->opt_fd)) {
-        node_ptr = mb_drv_get_node(drv_obj, event_info->opt_fd);
-        if (node_ptr &&
-                (MB_GET_NODE_STATE(node_ptr) < MB_SOCK_STATE_CONNECTED) &&
-                (MB_GET_NODE_STATE(node_ptr) >= MB_SOCK_STATE_RESOLVED)) {
-            ESP_LOGD(TAG, "%p, connection phase, slave: #%d(%d) [%s].",
-                     ctx, (int)event_info->opt_fd, (int)node_ptr->sock_id, node_ptr->addr_info.ip_addr_str);
-            err = port_connect(ctx, node_ptr);
-            switch (err) {
-            case ERR_OK:
-                MB_FD_SET(node_ptr->sock_id, &drv_obj->conn_set);
-                mb_drv_lock(ctx);
-                drv_obj->node_conn_count++;
-                // Update time stamp for connected slaves
-                node_ptr->send_time = port_get_timestamp();
-                node_ptr->recv_time = port_get_timestamp();
-                mb_drv_unlock(ctx);
-                ESP_LOGI(TAG, "%p, slave: #%d, sock:%d, IP: %s, is connected.",
-                         ctx, (int)event_info->opt_fd, (int)node_ptr->sock_id,
-                         node_ptr->addr_info.ip_addr_str);
-                MB_SET_NODE_STATE(node_ptr, MB_SOCK_STATE_CONNECTED);
-                (void)port_keep_alive_enable(node_ptr->sock_id, CONFIG_FMB_TCP_KEEP_ALIVE_TOUT_SEC);
-                ESP_LOGD(TAG, "Opened/connected: %u, %u.",
-                         (unsigned)drv_obj->mb_node_open_count, (unsigned)drv_obj->node_conn_count);
-                if (drv_obj->mb_node_open_count == drv_obj->node_conn_count) {
-                    if (drv_obj->event_cbs.on_conn_done_cb) {
-                        drv_obj->event_cbs.on_conn_done_cb(drv_obj->event_cbs.arg);
-                    }
-                    ESP_LOGI(TAG, "%p, Connected: %u, %u, start polling.",
-                             ctx, (unsigned)drv_obj->mb_node_open_count, (unsigned)drv_obj->node_conn_count);
-                    mb_drv_set_status_flag(ctx, MB_FLAG_CONNECTED);
-                }
-                break;
-            case ERR_INPROGRESS:
-                if (MB_FD_ISSET(node_ptr->sock_id, &drv_obj->conn_set)) {
-                    MB_FD_CLR(node_ptr->sock_id, &drv_obj->conn_set);
-                    ESP_LOGD(TAG, "%p, slave: #%d, sock:%d, IP:%s, connect fail error = %d.",
-                             ctx, (int)event_info->opt_fd, (int)node_ptr->sock_id,
-                             node_ptr->addr_info.ip_addr_str, (int)err);
-                    mb_drv_lock(ctx);
-                    if (drv_obj->node_conn_count) {
-                        drv_obj->node_conn_count--;
-                    }
-                    mb_drv_unlock(ctx);
-                    port_close_connection(node_ptr);
-                } else {
-                    ESP_LOGD(TAG, "%p, slave: #%d, sock:%d, IP:%s, connection is in progress.",
-                             ctx, (int)event_info->opt_fd, (int)node_ptr->sock_id,
-                             node_ptr->addr_info.ip_addr_str);
-                    MB_SET_NODE_STATE(node_ptr, MB_SOCK_STATE_CONNECTING);
-                    DRIVER_SEND_EVENT(ctx, MB_EVENT_TIMEOUT, node_ptr->index);
-                    // Follow reconnecion cycle
-                    DRIVER_SEND_EVENT(ctx, MB_EVENT_CONNECT, event_info->opt_fd);
-                }
-                break;
-            case ERR_CONN:
-                ESP_LOGE(TAG, "Modbus connection phase, slave: %d (%s), connection error (%d).",
-                         (int)event_info->opt_fd, node_ptr->addr_info.ip_addr_str, (int)err);
-                port_close_connection(node_ptr);
-                DRIVER_SEND_EVENT(ctx, MB_EVENT_TIMEOUT, node_ptr->index);
-                // On connection error, try to reconnect node as soon as possible
-                DRIVER_SEND_EVENT(ctx, MB_EVENT_RESOLVE, node_ptr->index);
-                break;
-            default:
-                ESP_LOGE(TAG, "Invalid error state, slave: %d (%s), error = %d.",
-                         (int)event_info->opt_fd, node_ptr->addr_info.ip_addr_str, (int)err);
-                break;
-            }
-        }
+        mbm_do_connect_phase(ctx, mb_drv_get_node(drv_obj, event_info->opt_fd));
     } else {
-        // if the event fd is UNDEF_FD (an event for all slaves),
-        // then perform connection phase for all resolved slaves sending the connection event
-        for (int node = 0; (node < MB_TCP_PORT_MAX_CONN); node++) {
-            node_ptr = mb_drv_get_node(drv_obj, node);
-            if (node_ptr &&
-                    (MB_GET_NODE_STATE(node_ptr) < MB_SOCK_STATE_CONNECTED) &&
-                    (MB_GET_NODE_STATE(node_ptr) >= MB_SOCK_STATE_RESOLVED)) {
-                if (((node_ptr->sock_id < 0) || !MB_FD_ISSET(node_ptr->sock_id, &drv_obj->conn_set))
-                        && MB_FD_ISSET(node, &drv_obj->open_set)) {
-                    DRIVER_SEND_EVENT(ctx, MB_EVENT_CONNECT, node_ptr->index);
-                }
+        for (int node = 0; node < MB_TCP_PORT_MAX_CONN; node++) {
+            mb_node_info_t *node_ptr = mb_drv_get_node(drv_obj, node);
+            if (node_ptr && (MB_GET_NODE_STATE(node_ptr) < MB_SOCK_STATE_CONNECTED)
+                    && (MB_GET_NODE_STATE(node_ptr) >= MB_SOCK_STATE_RESOLVED)
+                    && MB_FD_ISSET(node, &drv_obj->open_set)) {
+                mbm_do_connect_phase(ctx, node_ptr);
             }
             mb_drv_check_suspend_shutdown(ctx);
         }
@@ -545,22 +630,17 @@ MB_EVENT_HANDLER(mbm_on_error)
             mb_drv_clear_status_flag(ctx, MB_FLAG_CONNECTED);
             return;
         }
-        int curr_fd = event_info->opt_fd;
-        int ret = mb_drv_check_node_state(drv_obj, (int *)&curr_fd, MB_RECONNECT_TIME_MS);
-        if ((ret != ERR_OK) && (ret != ERR_TIMEOUT)) {
-            node_ptr = mb_drv_get_node(drv_obj, curr_fd);
-            ESP_LOGW(TAG, "%p, "MB_NODE_FMT(", error handling."), ctx, (int)node_ptr->fd,
-                     (int)node_ptr->sock_id, node_ptr->addr_info.ip_addr_str);
-            ESP_LOGE(TAG, "Node: %d, try to repair lost connection, err= %d", curr_fd, ret);
-            MB_FD_CLR(node_ptr->sock_id, &drv_obj->conn_set);
-            mb_drv_lock(ctx);
-            if (drv_obj->node_conn_count) {
-                drv_obj->node_conn_count--;
-            }
-            mb_drv_unlock(ctx);
-            port_close_connection(node_ptr);
-            DRIVER_SEND_EVENT(ctx, MB_EVENT_RESOLVE, node_ptr->index);
+        node_ptr = mb_drv_get_node(drv_obj, event_info->opt_fd);
+        if (!node_ptr || (MB_GET_NODE_STATE(node_ptr) < MB_SOCK_STATE_CONNECTED)) {
+            return;
         }
+        ESP_LOGW(TAG, "%p, "MB_NODE_FMT(", error handling."), ctx, (int)node_ptr->fd,
+                 (int)node_ptr->sock_id, node_ptr->addr_info.ip_addr_str);
+        ESP_LOGE(TAG, "Node: %d, try to repair lost connection, err= %d",
+                 (int)event_info->opt_fd, (int)event_info->opt_val);
+        mbm_node_disconnected(ctx, node_ptr);
+        node_ptr->send_time = port_get_timestamp();
+        DRIVER_SEND_EVENT(ctx, MB_EVENT_RESOLVE, node_ptr->index);
     } else if (event_info->opt_fd < 0) {
         // send resolve event to all slaves
         for (int fd = 0; fd < drv_obj->mb_node_open_count; fd++) {
@@ -711,8 +791,9 @@ MB_EVENT_HANDLER(mbm_on_timeout)
     // Socket read/write timeout is triggered
     mb_event_info_t *event_info = (mb_event_info_t *)data;
     ESP_LOGD(TAG, "%s  %s: fd: %d", (char *)base, __func__, (int)event_info->opt_fd);
-    // Todo: this event can be used to check network state (keep empty for now)
     mb_drv_check_suspend_shutdown(ctx);
+    // Use timeout event to refresh connections pool
+    mbm_progress_pending_connections(ctx);
     // Intentionally allow IDLE task to trigger if other tasks do not perform it properly.
     vTaskDelay(1);
 }

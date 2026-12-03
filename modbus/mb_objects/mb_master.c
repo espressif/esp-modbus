@@ -614,6 +614,10 @@ mb_err_enum_t mbm_poll(mb_base_t *inst)
             status = MB_OBJ(inst->transp_obj)->frm_rcv(inst->transp_obj, &mbm_obj->rcv_addr,
                      &mbm_obj->rcv_frame, &mbm_obj->pdu_rcv_len);
             MB_RETURN_ON_FALSE(mbm_obj->snd_frame, MB_EILLSTATE, TAG, "Send buffer initialization fail.");
+            if ((mbm_obj->cur_mode == MB_TCP) && (status != MB_ENOERR)) {
+                ESP_LOGD(TAG, MB_OBJ_FMT", no TCP frame for the receive event.", MB_OBJ_PARENT(inst));
+                break;
+            }
             if (event.trans_id == mbm_obj->curr_trans_id) {
                 mb_port_timer_disable(MB_OBJ(inst->port_obj));
                 // Check if the frame is for us. If not ,send an error process event.

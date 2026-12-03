@@ -101,11 +101,9 @@ esp_err_t queue_push(QueueHandle_t queue, void *buf, size_t len, frame_entry_t *
 
 ssize_t queue_pop(QueueHandle_t queue, void *buf, size_t len, frame_entry_t *frame)
 {
-    TickType_t timeout = portMAX_DELAY;
-
     frame_entry_t frame_info = {0};
 
-    if (xQueueReceive(queue, &frame_info, timeout) == pdTRUE) {
+    if (xQueueReceive(queue, &frame_info, 0) == pdTRUE) {
         if (frame) {
             *frame = frame_info;
         }
