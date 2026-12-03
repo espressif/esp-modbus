@@ -178,7 +178,7 @@ static int port_get_buf(mb_node_info_t *info_ptr, uint8_t *pdst_buf, uint16_t le
                  info_ptr->sock_id, info_ptr->addr_info.ip_addr_str, ret, (int)errno);
         if (errno == EINPROGRESS || errno == EAGAIN || errno == EWOULDBLOCK) {
             // Read timeout occurred, check the timeout and return
-            return 0;
+            return ERR_TIMEOUT;
         }
         if ((errno == ENOTCONN) || (errno == ECONNRESET)) {
             ESP_LOGD(TAG, "socket(#%d)(%s) connection closed, ret=%d, errno=%d.",
@@ -205,9 +205,14 @@ int port_read_packet(mb_node_info_t *info_ptr)
         MB_RETURN_ON_FALSE((info_ptr->sock_id > 0), -1, TAG, "try to read incorrect socket = #%d", info_ptr->sock_id);
         // Read packet header
         ret = port_get_buf(info_ptr, ptemp_buf, MB_TCP_UID, MB_READ_TICK);
+        if (ret == ERR_TIMEOUT) {
+            ESP_LOGD(TAG, "node #%d, Socket (#%d)(%s), read timeout.",
+                     info_ptr->fd, info_ptr->sock_id, info_ptr->addr_info.ip_addr_str);
+            return ERR_TIMEOUT;
+        }
         if (ret == 0) {
-            ESP_LOGD(TAG, "node #%d, Socket (#%d)(%s), socket connection is closed or timeout, err=%d, ",
-                     info_ptr->fd, info_ptr->sock_id, info_ptr->addr_info.ip_addr_str, ret);
+            ESP_LOGD(TAG, "node #%d, Socket (#%d)(%s), connection closed.",
+                     info_ptr->fd, info_ptr->sock_id, info_ptr->addr_info.ip_addr_str);
             return ERR_CONN;
         }
 
@@ -245,6 +250,11 @@ int port_read_packet(mb_node_info_t *info_ptr)
 
         // Sequential frame read with minimal timeout to reduce delays
         ret = port_get_buf(info_ptr, &ptemp_buf[MB_TCP_UID], temp, MB_READ_TICK);
+        if (ret == ERR_TIMEOUT) {
+            info_ptr->recv_err = ERR_VAL;
+            ESP_LOGD(TAG, "Could not read: %d", ret);
+            return ERR_VAL;
+        }
         if (ret < 0) {
             info_ptr->recv_err = ret;
             ESP_LOGD(TAG, "Could not read: %u", ret);
@@ -492,7 +502,9 @@ err_t port_connect(void *ctx, mb_node_info_t *info_ptr)
         }
     }
     freeaddrinfo(addr_list);
-    port_set_blocking(info_ptr, true);
+    if ((err == ERR_OK) && (info_ptr->sock_id > 0)) {
+        port_set_blocking(info_ptr, true);
+    }
     return err;
 }
 

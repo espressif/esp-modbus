@@ -408,7 +408,7 @@ ssize_t mb_drv_node_write(void *ctx, mb_node_info_t *node_ptr, const void *data,
         return 0;
     }
     if (queue_push(node_ptr->tx_queue, (void *)data, size, NULL) == ESP_OK) {
-        ret = size;
+        ret = (ssize_t)size;
     } else {
         errno = EIO;
     }
@@ -484,7 +484,7 @@ int mb_drv_close(void *ctx, int fd)
     }
 
     drv_obj->mb_nodes[fd] = NULL;
-    FD_CLR(fd, &drv_obj->open_set);
+    MB_FD_CLR(fd, &drv_obj->open_set);
 
     if (MB_GET_NODE_STATE(node_ptr) != MB_SOCK_STATE_CLOSED) {
         // Do we need to close connection, if the close event is not run
@@ -729,7 +729,7 @@ void mb_drv_tcp_task(void *ctx)
                         mb_drv_unlock(ctx);
                         DRIVER_SEND_EVENT(ctx, MB_EVENT_RECV_DATA, node_ptr->index);
                     } else if (ret == ERR_TIMEOUT) {
-                        ESP_LOGD(TAG, "%p, "MB_NODE_FMT(", frame read timeout or closed connection."), ctx, (int)node_ptr->fd,
+                        ESP_LOGD(TAG, "%p, "MB_NODE_FMT(", frame read timeout."), ctx, (int)node_ptr->fd,
                                  (int)node_ptr->sock_id, node_ptr->addr_info.ip_addr_str);
                     } else if (ret == ERR_BUF) {
                         // After retries a response with incorrect TID received, process failure.
