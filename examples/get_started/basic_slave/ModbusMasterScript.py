@@ -72,7 +72,7 @@ HOLDING_REGISTER_ADDRESS = (
 ) - HOLDING_REGISTER_ADDRESS_BASE_RANGE
 
 
-def modbus_master_sim():
+def modbus_master_sim() -> None:
     if not client.connect():
         if args.mode == "serial":
             print(f"Master client unable to connect to slave at PORT: {args.PORT}")

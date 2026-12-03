@@ -9,6 +9,7 @@ import argparse
 from pymodbus.framer import FramerType
 from pymodbus.server import StartSerialServer
 from pymodbus.simulator import DataType, SimData, SimDevice
+from typing import List, Optional, Sequence
 
 parser = argparse.ArgumentParser()
 parser.add_argument(
@@ -47,13 +48,13 @@ state_holding_register = [HOLDING_REGISTER_VALUE]
 
 
 async def on_register_access(
-    function_code,
-    start_address,
-    address,
-    count,
-    current_registers,
-    set_values,
-):
+    function_code: int,
+    start_address: int,
+    address: int,
+    count: int,
+    current_registers: List[int],
+    set_values: Optional[Sequence[int]],
+) -> None:
     """Print whenever the Master reads or writes the holding register."""
     global state_holding_register
 
@@ -65,7 +66,7 @@ async def on_register_access(
         )
 
 
-def modbus_slave_sim():
+def modbus_slave_sim() -> None:
     framer = FramerType.RTU if args.mode == "rtu" else FramerType.ASCII
 
     # Shared register area with a single holding register at address 40001 offset 0.

@@ -111,6 +111,23 @@ def pytest_collection_modifyitems(items: List[pytest.Item]) -> None:
             item.add_marker(pytest.mark.skip(reason=reason))
 
 
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Return success from ``--collect-only`` when a folder has no tests.
+
+    idf-ci collects pytest cases from the directory of every modified ``.py``
+    file. The basic-example host scripts live in the application folders, while
+    ``pytest_*.py`` lives in the parent folder, so that collection finds nothing
+    and pytest exits with ``NO_TESTS_COLLECTED``. idf-ci treats that exit code
+    as a pipeline failure. A normal test run still fails when it collects nothing.
+    """
+    if (
+        session.config.getoption("collectonly")
+        and exitstatus == pytest.ExitCode.NO_TESTS_COLLECTED
+    ):
+        session.exitstatus = pytest.ExitCode.OK
+
+
 class Stages(Enum):
     STACK_DEFAULT = 1
     STACK_IPV4 = 2
