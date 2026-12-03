@@ -26,7 +26,7 @@ HOLDING_REGISTER_VALUE = 0
 modbus_slave = ModbusServer(args.HOST, args.PORT, no_block=True)
 
 
-def modbus_slave_sim():
+def modbus_slave_sim() -> None:
     print(f"Starting Modbus slave on {args.HOST}:{args.PORT}")
     modbus_slave.start()
 
