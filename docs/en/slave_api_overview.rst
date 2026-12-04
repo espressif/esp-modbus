@@ -12,6 +12,7 @@ The sections below represent a typical programming workflow for the slave API, w
 
 See more:
 
+* :ref:`modbus_api_slave_custom_rtu_transport` - Using a custom RTU transport factory in slave.
 * :ref:`modbus_api_slave_handler_customization` - Customization of Modbus function handlers in slave.
 * :ref:`modbus_api_slave_custom_id` - Custom Slave ID (Vendor-specific slave identification).
 
@@ -44,6 +45,33 @@ The following example initializes a Esp-Modbus serial slave:
     }
 
 .. note:: RS485 communication requires a call to UART-specific APIs to set up the communication mode and pins. Refer to the uart_initialization() function in the `basic slave example <https://github.com/espressif/esp-modbus/blob/main/examples/get_started/basic_slave/main/basic_slave.c>`__.
+
+.. _modbus_api_slave_custom_rtu_transport:
+
+Custom RTU Transport
+^^^^^^^^^^^^^^^^^^^^
+
+:cpp:func:`mbc_slave_create_serial` normally creates the standard RTU transport and serial port. Applications that need to provide their own RTU framing, serial I/O, or routing can instead use :cpp:func:`mbc_slave_create_serial_with_transport`. This constructor accepts a :cpp:type:`mbc_slave_transport_factory_t` factory which creates an initialized ``mb_trans_base_t`` transport.
+
+The custom factory path applies only when ``config.ser_opts.mode`` is ``MB_RTU``. ASCII mode continues to use the standard transport. A factory returns the initialized transport through its output argument and must set the transport's ``port_obj``. It must also implement the transport callbacks used by the controller. The controller takes ownership of a successfully returned transport and calls its ``frm_delete`` callback during cleanup.
+
+.. code:: c
+
+    static mb_err_enum_t custom_slave_transport_factory(
+        const mbc_slave_transport_factory_args_t *args,
+        mb_trans_base_t **transport)
+    {
+        // Create an initialized custom RTU transport using args->comm_info
+        // and, when needed, args->user_ctx.
+        return my_rtu_transport_create(args, transport);
+    }
+
+    static void *slave_handle = NULL;
+    ESP_ERROR_CHECK(mbc_slave_create_serial_with_transport(
+        &config, custom_slave_transport_factory, my_transport_context,
+        &slave_handle));
+
+The factory receives the requested communication configuration, the owning controller object, and the caller-defined context in :cpp:type:`mbc_slave_transport_factory_args_t`. The caller retains ownership of the context itself unless the custom transport documents otherwise. Pass ``NULL`` as the factory to use the standard RTU transport; :cpp:func:`mbc_slave_create_serial` already does this.
 
 The following example initializes a Esp-Modbus TCP slave:
 
