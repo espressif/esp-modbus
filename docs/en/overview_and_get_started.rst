@@ -87,7 +87,7 @@ For TCP slave:
 .. note::
    ``init_services()`` prepares the network interface used by the TCP slave. See the `esp_netif component <https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/network/esp_netif.html>`__.
 
-``mbc_slave_create_serial()`` and ``mbc_slave_create_tcp()`` take a :cpp:type:`mb_communication_info_t` as ``comm_config``.
+``mbc_slave_create_serial()`` and ``mbc_slave_create_tcp()`` take a :cpp:type:`mb_communication_info_t` as ``comm_config``. Applications that need custom RTU framing or serial I/O can use :cpp:func:`mbc_slave_create_serial_with_transport` instead (see :ref:`modbus_api_slave_custom_rtu_transport`).
 
 Common for all slave types:
 
@@ -216,7 +216,7 @@ For TCP master:
 .. note::
    ``init_services()`` prepares the network interface used by the TCP master. See the `esp_netif component <https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/network/esp_netif.html>`__.
 
-``mbc_master_create_serial()`` and ``mbc_master_create_tcp()`` take a :cpp:type:`mb_communication_info_t` as ``comm_config``.
+``mbc_master_create_serial()`` and ``mbc_master_create_tcp()`` take a :cpp:type:`mb_communication_info_t` as ``comm_config``. Applications that need custom RTU framing or serial I/O can use :cpp:func:`mbc_master_create_serial_with_transport` instead (see :ref:`modbus_api_master_custom_rtu_transport`).
 
 Common for all master types:
 
