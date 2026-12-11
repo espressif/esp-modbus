@@ -246,25 +246,47 @@ esp_err_t mbc_master_stop(void *ctx)
     return ESP_OK;
 }
 
+/**
+ * Modbus controller helper function to check request status
+ */
+mb_err_enum_t mbc_master_is_request_active(void *ctx)
+{
+    MB_RETURN_ON_FALSE((ctx), MB_EINVAL, TAG, "incorrect instance pointer.");
+
+    mb_master_options_t *mbm_opts = MB_MASTER_GET_OPTS(MB_MASTER_GET_IFACE_FROM_BASE(ctx));
+    // is_request_active = true, request sema is taken
+    bool is_request_active = (uxSemaphoreGetCount(mbm_opts->mbm_sema) == 0);
+    if (!is_request_active) {
+        return MB_ETIMEDOUT;
+    }
+    return MB_ENOERR;
+}
+
 /* ----------------------- Callback functions for Modbus stack ---------------------------------*/
 // These are executed by modbus stack to read appropriate type of registers.
 
 mb_err_enum_t mbc_reg_common_cb(mb_base_t *inst, uint8_t *data_ptr, uint16_t address, uint16_t bytes)
 {
-    MB_RETURN_ON_FALSE((data_ptr), MB_EINVAL, TAG, "incorrect parameters provided.");
+    MB_RETURN_ON_FALSE((inst && data_ptr), MB_EINVAL, TAG, "incorrect parameters provided.");
 
-    mb_master_options_t *opts = MB_MASTER_GET_OPTS(MB_MASTER_GET_IFACE_FROM_BASE(inst));
-    uint16_t reg_len = opts->reg_buffer_size;
-    uint8_t *par_buffer = opts->reg_buffer_ptr; // Get instance address
-    mb_err_enum_t status = MB_ENOERR;
-    if (par_buffer && !address && (bytes >= 2) && (((reg_len << 1) >= bytes))) {
-        CRITICAL_SECTION(inst->lock) {
-            memmove(par_buffer, data_ptr, bytes);
-        }
-    } else {
-        status = MB_ENORES;
+    mb_master_options_t *mbm_opts = MB_MASTER_GET_OPTS(MB_MASTER_GET_IFACE_FROM_BASE(inst));
+    mb_err_enum_t ret = mbc_master_is_request_active(inst);
+    if (ret != MB_ENOERR) {
+        ESP_LOGE(TAG, "Late slave common response, skipping write to buffer.");
+        return ret;
     }
-    return status;
+
+    CRITICAL_SECTION(inst->lock) {
+        uint8_t *par_buffer = mbm_opts->reg_buffer_ptr;
+        uint16_t reg_len = mbm_opts->reg_buffer_size;
+        if (par_buffer && !address && (bytes >= 2) && ((reg_len << 1) >= bytes)) {
+            memmove(par_buffer, data_ptr, bytes);
+            ret = MB_ENOERR;
+        } else {
+            ret = MB_ENORES;
+        }
+    }
+    return ret;
 }
 
 /**
@@ -281,26 +303,32 @@ mb_err_enum_t mbc_reg_common_cb(mb_base_t *inst, uint8_t *data_ptr, uint16_t add
 // mbm_reg_input_cb_serial
 mb_err_enum_t mbc_reg_input_master_cb(mb_base_t *inst, uint8_t *reg_buffer, uint16_t reg_addr, uint16_t num_regs)
 {
-    MB_RETURN_ON_FALSE((reg_buffer), MB_EINVAL, TAG,
+    MB_RETURN_ON_FALSE((reg_buffer && inst), MB_EINVAL, TAG,
                        "Master stack processing error.");
     mb_master_options_t *mbm_opts = MB_MASTER_GET_OPTS(MB_MASTER_GET_IFACE_FROM_BASE(inst));
-    // Number of input registers to be transferred
-    uint16_t num_input_regs = mbm_opts->reg_buffer_size;
-    uint8_t *input_reg_buf = mbm_opts->reg_buffer_ptr; // Get instance address
-    uint16_t regs_cnt = num_regs;
-    mb_err_enum_t status = MB_ENOERR;
+
+    mb_err_enum_t ret = mbc_master_is_request_active(inst);
+    if (ret != MB_ENOERR) {
+        ESP_LOGE(TAG, "Late slave Input response, skipping write to buffer.");
+        return ret;
+    }
+
     // If input or configuration parameters are incorrect then return an error to stack layer
-    if ((input_reg_buf) && (num_regs >= 1) && (num_input_regs == regs_cnt)) {
-        CRITICAL_SECTION(inst->lock) {
+    CRITICAL_SECTION(inst->lock) {
+        uint16_t num_input_regs = mbm_opts->reg_buffer_size;
+        uint8_t *input_reg_buf = mbm_opts->reg_buffer_ptr;
+        uint16_t regs_cnt = num_regs;
+        if ((input_reg_buf) && (num_regs >= 1) && (num_input_regs == regs_cnt)) {
             while (regs_cnt > 0) {
                 _XFER_2_RD(input_reg_buf, reg_buffer);
                 regs_cnt = (uint16_t)(regs_cnt - 1);
             }
+            ret = MB_ENOERR;
+        } else {
+            ret = MB_ENOREG;
         }
-    } else {
-        status = MB_ENOREG;
     }
-    return status;
+    return ret;
 }
 
 /**
@@ -320,37 +348,42 @@ mb_err_enum_t mbc_reg_input_master_cb(mb_base_t *inst, uint8_t *reg_buffer, uint
 mb_err_enum_t mbc_reg_holding_master_cb(mb_base_t *inst, uint8_t *reg_buffer, uint16_t reg_addr,
                                         uint16_t num_regs, mb_reg_mode_enum_t mode)
 {
-    MB_RETURN_ON_FALSE((reg_buffer), MB_EINVAL, TAG, "Master stack processing error.");
+    MB_RETURN_ON_FALSE((inst && reg_buffer), MB_EINVAL, TAG, "Master stack processing error.");
     mb_master_options_t *mbm_opts = MB_MASTER_GET_OPTS(MB_MASTER_GET_IFACE_FROM_BASE(inst));
-    uint16_t num_hold_regs = mbm_opts->reg_buffer_size;
-    uint8_t *holding_buf = mbm_opts->reg_buffer_ptr;
-    mb_err_enum_t status = MB_ENOERR;
-    uint16_t regs_cnt = num_regs;
+
+    mb_err_enum_t ret = mbc_master_is_request_active(inst);
+    if (ret != MB_ENOERR) {
+        ESP_LOGE(TAG, "Late slave Holding response, skipping write to buffer.");
+        return ret;
+    }
+
     // Check input and configuration parameters for correctness
-    if ((holding_buf) && (num_hold_regs >= num_regs) && (num_regs >= 1)) {
-        switch (mode) {
-        case MB_REG_WRITE:
-            CRITICAL_SECTION(inst->lock) {
+    CRITICAL_SECTION(inst->lock) {
+        uint16_t num_hold_regs = mbm_opts->reg_buffer_size;
+        uint8_t *holding_buf = mbm_opts->reg_buffer_ptr;
+        uint16_t regs_cnt = num_regs;
+        if ((holding_buf) && (num_hold_regs >= num_regs) && (num_regs >= 1)) {
+            switch (mode) {
+            case MB_REG_WRITE:
                 while (regs_cnt > 0) {
                     _XFER_2_RD(reg_buffer, holding_buf);
                     regs_cnt = (uint16_t)(regs_cnt - 1);
                 }
-            }
-            break;
-        case MB_REG_READ:
-            CRITICAL_SECTION(inst->lock) {
+                break;
+            case MB_REG_READ:
                 while (regs_cnt > 0) {
                     _XFER_2_WR(holding_buf, reg_buffer);
                     holding_buf += 2;
                     regs_cnt = (uint16_t)(regs_cnt - 1);
                 }
+                break;
             }
-            break;
+            ret = MB_ENOERR;
+        } else {
+            ret = MB_ENOREG;
         }
-    } else {
-        status = MB_ENOREG;
     }
-    return status;
+    return ret;
 }
 
 /**
@@ -367,43 +400,47 @@ mb_err_enum_t mbc_reg_holding_master_cb(mb_base_t *inst, uint8_t *reg_buffer, ui
 mb_err_enum_t mbc_reg_coils_master_cb(mb_base_t *inst, uint8_t *reg_buffer, uint16_t reg_addr,
                                       uint16_t ncoils, mb_reg_mode_enum_t mode)
 {
-    MB_RETURN_ON_FALSE((reg_addr && reg_buffer), MB_EINVAL, TAG, "Master stack processing error.");
+    MB_RETURN_ON_FALSE((inst && reg_addr && reg_buffer), MB_EINVAL, TAG, "Master stack processing error.");
     mb_master_options_t *mbm_opts = MB_MASTER_GET_OPTS(MB_MASTER_GET_IFACE_FROM_BASE(inst));
-    uint16_t num_coil_regs = mbm_opts->reg_buffer_size;
-    uint8_t *coils_buf = mbm_opts->reg_buffer_ptr;
-    mb_err_enum_t status = MB_ENOERR;
-    uint16_t reg_index;
-    uint16_t coils_cnt = ncoils;
+
+    mb_err_enum_t ret = mbc_master_is_request_active(inst);
+    if (ret != MB_ENOERR) {
+        ESP_LOGE(TAG, "Late slave Coils response, skipping write to buffer");
+        return ret;
+    }
+
     reg_addr--; // The address is already + 1
-    if ((num_coil_regs >= 1) && (coils_buf) && (ncoils == num_coil_regs)) {
-        reg_index = (reg_addr % 8);
-        switch (mode) {
-        case MB_REG_WRITE:
-            CRITICAL_SECTION(inst->lock) {
+    CRITICAL_SECTION(inst->lock) {
+        uint16_t num_coil_regs = mbm_opts->reg_buffer_size;
+        uint8_t *coils_buf = mbm_opts->reg_buffer_ptr;
+        if ((num_coil_regs >= 1) && (coils_buf) && (ncoils == num_coil_regs)) {
+            uint16_t reg_index = (uint16_t)(reg_addr % 8);
+            uint16_t coils_cnt = ncoils;
+            switch (mode) {
+            case MB_REG_WRITE:
                 while (coils_cnt > 0) {
                     uint8_t result = mb_util_get_bits(coils_buf, (uint16_t)(reg_index - (reg_addr % 8)), 1);
                     mb_util_set_bits(reg_buffer, (uint16_t)(reg_index - (reg_addr % 8)), 1, result);
                     reg_index = (uint16_t)(reg_index + 1);
                     coils_cnt = (uint16_t)(coils_cnt - 1);
                 }
-            }
-            break;
-        case MB_REG_READ:
-            CRITICAL_SECTION(inst->lock) {
+                break;
+            case MB_REG_READ:
                 while (coils_cnt > 0) {
                     uint8_t result = mb_util_get_bits(reg_buffer, (uint16_t)(reg_index - (reg_addr % 8)), 1);
                     mb_util_set_bits(coils_buf, (uint16_t)(reg_index - (reg_addr % 8)), 1, result);
                     reg_index = (uint16_t)(reg_index + 1);
                     coils_cnt = (uint16_t)(coils_cnt - 1);
                 }
+                break;
             }
-            break;
-        } // switch ( mode )
-    } else {
-        // If the configuration or input parameters are incorrect then return error to stack
-        status = MB_ENOREG;
+            ret = MB_ENOERR;
+        } else {
+            // If the configuration or input parameters are incorrect then return error to stack
+            ret = MB_ENOREG;
+        }
     }
-    return status;
+    return ret;
 }
 
 /**
@@ -421,31 +458,36 @@ mb_err_enum_t mbc_reg_coils_master_cb(mb_base_t *inst, uint8_t *reg_buffer, uint
 mb_err_enum_t mbc_reg_discrete_master_cb(mb_base_t *inst, uint8_t *reg_buffer, uint16_t reg_addr,
         uint16_t n_discrete)
 {
-    MB_RETURN_ON_FALSE((reg_addr && reg_buffer), MB_EINVAL, TAG, "Master stack processing error.");
+    MB_RETURN_ON_FALSE((inst && reg_addr && reg_buffer), MB_EINVAL, TAG, "Master stack processing error.");
     mb_master_options_t *mbm_opts = MB_MASTER_GET_OPTS(MB_MASTER_GET_IFACE_FROM_BASE(inst));
-    uint16_t num_discr_regs = mbm_opts->reg_buffer_size;
-    uint8_t *discr_buf = mbm_opts->reg_buffer_ptr;
-    mb_err_enum_t status = MB_ENOERR;
-    uint16_t bit_index, num_reg;
-    uint8_t *temp_discr_buf;
-    num_reg = n_discrete;
-    temp_discr_buf = discr_buf;
+
+    mb_err_enum_t ret = mbc_master_is_request_active(inst);
+    if (ret != MB_ENOERR) {
+        ESP_LOGE(TAG, "Late slave Discrete response, skipping write to buffer.");
+        return ret;
+    }
+
     // It is already plus one in Modbus function method.
     reg_addr--;
-    if ((num_discr_regs >= 1) && (discr_buf) && (n_discrete >= 1) && (n_discrete == num_discr_regs)) {
-        bit_index = (reg_addr) % 8; // Get bit index
-        CRITICAL_SECTION(inst->lock) {
+    CRITICAL_SECTION(inst->lock) {
+        uint16_t num_discr_regs = mbm_opts->reg_buffer_size;
+        uint8_t *discr_buf = mbm_opts->reg_buffer_ptr;
+        if ((num_discr_regs >= 1) && (discr_buf) && (n_discrete >= 1) && (n_discrete == num_discr_regs)) {
+            uint16_t bit_index = (uint16_t)(reg_addr % 8); // Get bit index
+            uint16_t num_reg = n_discrete;
+            uint8_t *temp_discr_buf = discr_buf;
             while (num_reg > 0) {
                 uint8_t result = mb_util_get_bits(reg_buffer, (uint16_t)(bit_index - (reg_addr % 8)), 1);
                 mb_util_set_bits(temp_discr_buf, (uint16_t)(bit_index - (reg_addr % 8)), 1, result);
                 bit_index = (uint16_t)(bit_index + 1);
                 num_reg = (uint16_t)(num_reg - 1);
             }
+            ret = MB_ENOERR;
+        } else {
+            ret = MB_ENOREG;
         }
-    } else {
-        status = MB_ENOREG;
     }
-    return status;
+    return ret;
 }
 
 // Helper function to set parameter buffer according to its type

@@ -89,6 +89,8 @@ typedef struct {
     iface_set_parameter_with_fp set_parameter_with; /*!< Interface set_parameter_with method */
 } mbm_controller_iface_t;
 
+mb_err_enum_t mbc_master_is_request_active(void *ctx);
+
 #ifdef __cplusplus
 }
 #endif

@@ -270,6 +270,16 @@ static esp_err_t mbc_serial_master_send_request(void *ctx, mb_param_request_t *r
             }
             break;
         }
+        // Make sure the FSM released the transaction semaphore
+        bool completed = mb_port_event_res_take(mbm_controller_iface->mb_base->port_obj,
+                                                MB_EVENT_QUEUE_TIMEOUT_MAX);
+        CRITICAL_SECTION(mbm_controller_iface->mb_base->lock) {
+            mbm_opts->reg_buffer_ptr = NULL;
+            mbm_opts->reg_buffer_size = 0;
+        }
+        if (completed) {
+            mb_port_event_res_release(mbm_controller_iface->mb_base->port_obj);
+        }
         (void)xSemaphoreGive(mbm_opts->mbm_sema);
     } else {
         ESP_LOGD(TAG, "%s:MBC semaphore take fail.", __func__);
