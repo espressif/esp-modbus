@@ -393,7 +393,8 @@ static esp_err_t test_master_check_callback(int par_index, mb_err_enum_t mb_err)
     mbm_opts->reg_buffer_ptr = &reg_data_out[0];
     esp_err_t err = ESP_FAIL;
     uint8_t byte_cnt = 0;
-    // Check that request function forms correct buffer
+    // Callbacks copy into the buffer only while this request semaphore is held.
+    TEST_ASSERT_EQUAL(pdTRUE, xSemaphoreTake(mbm_opts->mbm_sema, pdMS_TO_TICKS(MB_MAX_RESP_DELAY_MS)));
     switch (param_descriptor->mb_param_type) {
     case MB_PARAM_HOLDING:
         err = mbc_reg_holding_master_cb(mb_base, reg_data_in, param_descriptor->mb_reg_start,
@@ -442,6 +443,7 @@ static esp_err_t test_master_check_callback(int par_index, mb_err_enum_t mb_err)
     default:
         break;
     }
+    (void)xSemaphoreGive(mbm_opts->mbm_sema);
     TEST_ESP_OK(mbc_master_stop(mbm_handle));
     TEST_ESP_OK(mbc_master_delete(mbm_handle));
     ESP_LOGI(TAG, "Test passed successfully.");
