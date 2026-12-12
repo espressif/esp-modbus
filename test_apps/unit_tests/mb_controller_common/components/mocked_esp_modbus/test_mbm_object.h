@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2021-2023 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2021-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -10,6 +10,8 @@
 #include "mb_config.h"
 #include "mb_common.h"
 #include "mb_port_types.h"
+#include "esp_modbus_master.h"
+#include "esp_modbus_slave.h"
 
 #include "sdkconfig.h"
 
@@ -33,9 +35,17 @@ mb_err_enum_t mb_port_event_wait_req_finish(mb_port_base_t *inst);
 typedef struct port_serial_opts_s mb_serial_opts_t;
 
 mb_err_enum_t mbs_rtu_create(mb_serial_opts_t *ser_opts, void **in_out_obj);
+mb_err_enum_t mbs_rtu_create_with_transport(mb_communication_info_t *comm_info,
+        void **in_out_obj,
+        mbc_slave_transport_factory_t factory,
+        void *user_ctx);
 mb_err_enum_t mbs_ascii_create(mb_serial_opts_t *ser_opts, void **in_out_obj);
 
 mb_err_enum_t mbm_rtu_create(mb_serial_opts_t *ser_opts, void **in_out_obj);
+mb_err_enum_t mbm_rtu_create_with_transport(mb_communication_info_t *comm_info,
+        void **in_out_obj,
+        mbc_master_transport_factory_t factory,
+        void *user_ctx);
 mb_err_enum_t mbm_ascii_create(mb_serial_opts_t *ser_opts, void **in_out_obj);
 
 mb_err_enum_t mbm_rq_read_inp_reg(mb_base_t *inst, uint8_t snd_addr, uint16_t reg_addr, uint16_t reg_num, uint32_t tout);
