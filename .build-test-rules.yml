@@ -5,7 +5,7 @@
     - "Kconfig*"
     - "idf_component.yml"
     - "component.mk"
-    - "linker.lf"
+    - "linker.lf.in"
 
 .modbus_examples: &modbus_examples
   <<: *modbus_core
