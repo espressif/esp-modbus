@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2022-2024 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 import pytest
 from pytest_embedded import Dut
@@ -16,4 +16,10 @@ def test_cpp_mb_serial_master_slave(dut: Dut) -> None:
     dut.expect("Setup slave cpp....")
     dut.expect("Modbus slave stack initialized...", timeout=MB_APP_WAIT_TOUT_SEC)
     dut.expect("Slave test passed successfully.", timeout=MB_APP_WAIT_TOUT_SEC)
+    dut.expect(
+        "Master custom transport factory check passed.", timeout=MB_APP_WAIT_TOUT_SEC
+    )
+    dut.expect(
+        "Slave custom transport factory check passed.", timeout=MB_APP_WAIT_TOUT_SEC
+    )
     dut.expect("Returned from app_main()")

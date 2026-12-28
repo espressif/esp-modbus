@@ -180,6 +180,60 @@ static int check_atomic_cpp_instantiation(void)
     return atomic_load(&addr_info.state);
 }
 
+// The factory records the arguments it was called with and then fails on purpose.
+static const mb_communication_info_t *s_factory_comm_info = nullptr;
+static void *s_factory_parent = nullptr;
+static void *s_factory_user_ctx = nullptr;
+
+static mb_err_enum_t master_transport_factory(const mbc_master_transport_factory_args_t *args, mb_trans_base_t **transport)
+{
+    *transport = nullptr;
+    s_factory_comm_info = args->comm_info;
+    s_factory_parent = args->parent;
+    s_factory_user_ctx = args->user_ctx;
+    return MB_EILLSTATE;
+}
+
+static mb_err_enum_t slave_transport_factory(const mbc_slave_transport_factory_args_t *args, mb_trans_base_t **transport)
+{
+    *transport = nullptr;
+    s_factory_comm_info = args->comm_info;
+    s_factory_parent = args->parent;
+    s_factory_user_ctx = args->user_ctx;
+    return MB_EILLSTATE;
+}
+
+// Checks that the custom transport factory API is usable from C++.
+static void check_transport_factory(void)
+{
+    mb_communication_info_t comm = {};
+    int user_ctx = 0;
+    void *ctx = nullptr;
+
+    comm.ser_opts.mode = (mb_comm_mode_t)MB_RTU;
+    comm.ser_opts.port = (uart_port_t)TEST_PORT_NUM;
+    comm.ser_opts.baudrate = TEST_SPEED;
+    comm.ser_opts.parity = MB_PARITY_NONE;
+    comm.ser_opts.uid = 0;
+    comm.ser_opts.response_tout_ms = 100;
+    comm.ser_opts.data_bits = UART_DATA_8_BITS;
+    comm.ser_opts.stop_bits = UART_STOP_BITS_1;
+
+    esp_err_t err = mbc_master_create_serial_with_transport(&comm, master_transport_factory, &user_ctx, &ctx);
+    MB_RETURN_ON_FALSE((err == ESP_ERR_INVALID_STATE && ctx == nullptr
+                        && s_factory_comm_info == &comm && s_factory_parent != nullptr
+                        && s_factory_user_ctx == &user_ctx), ;, TAG,
+                       "mbc master custom transport factory check fail, returned (0x%x).", (int)err);
+    ESP_LOGI(TAG, "Master custom transport factory check passed.");
+
+    err = mbc_slave_create_serial_with_transport(&comm, slave_transport_factory, &user_ctx, &ctx);
+    MB_RETURN_ON_FALSE((err == ESP_ERR_INVALID_STATE && ctx == nullptr
+                        && s_factory_comm_info == &comm && s_factory_parent != nullptr
+                        && s_factory_user_ctx == &user_ctx), ;, TAG,
+                       "mbc slave custom transport factory check fail, returned (0x%x).", (int)err);
+    ESP_LOGI(TAG, "Slave custom transport factory check passed.");
+}
+
 extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "mb_port_types.h C++ atomics test passed (IDF compatible), %d, %d, %s",
@@ -203,4 +257,5 @@ extern "C" void app_main(void)
     MB_RETURN_ON_FALSE((last_entry >= CONFIG_FMB_FUNC_HANDLERS_MAX), ;, TAG,
                        "Incorrect number of command entries for slave: %d.", (int)last_entry);
     ESP_LOGI(TAG, "Slave test passed successfully.");
+    check_transport_factory();
 }

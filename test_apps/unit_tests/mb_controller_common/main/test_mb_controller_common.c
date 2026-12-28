@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2023 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2023-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Unlicense OR CC0-1.0
  */
@@ -116,6 +116,83 @@ TEST(unit_test_controller, test_setup_destroy_master_tcp)
 
 #if (CONFIG_FMB_COMM_MODE_RTU_EN || CONFIG_FMB_COMM_MODE_ASCII_EN)
 
+static mb_err_enum_t test_dummy_master_transport_factory(
+    const mbc_master_transport_factory_args_t *args,
+    mb_trans_base_t **transport)
+{
+    (void)args;
+    (void)transport;
+    TEST_FAIL_MESSAGE("Mocked controller test should not invoke master transport factory directly");
+    return MB_EILLSTATE;
+}
+
+static mb_err_enum_t test_dummy_slave_transport_factory(
+    const mbc_slave_transport_factory_args_t *args,
+    mb_trans_base_t **transport)
+{
+    (void)args;
+    (void)transport;
+    TEST_FAIL_MESSAGE("Mocked controller test should not invoke slave transport factory directly");
+    return MB_EILLSTATE;
+}
+
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+
+typedef struct {
+    int call_count;
+    mb_communication_info_t *seen_comm_info;
+    void *seen_parent;
+    mbc_master_transport_factory_t seen_factory;
+    void *seen_user_ctx;
+    mb_err_enum_t return_err;
+} test_master_rtu_create_spy_t;
+
+typedef struct {
+    int call_count;
+    mb_communication_info_t *seen_comm_info;
+    void *seen_parent;
+    mbc_slave_transport_factory_t seen_factory;
+    void *seen_user_ctx;
+    mb_err_enum_t return_err;
+} test_slave_rtu_create_spy_t;
+
+static test_master_rtu_create_spy_t s_master_rtu_spy = { 0 };
+static test_slave_rtu_create_spy_t s_slave_rtu_spy = { 0 };
+
+static mb_err_enum_t test_master_rtu_create_cb(
+    mb_communication_info_t *comm_info,
+    void **in_out_obj,
+    mbc_master_transport_factory_t factory,
+    void *user_ctx,
+    int cmock_num_calls)
+{
+    (void)cmock_num_calls;
+    s_master_rtu_spy.call_count++;
+    s_master_rtu_spy.seen_comm_info = comm_info;
+    s_master_rtu_spy.seen_parent = (in_out_obj != NULL) ? *in_out_obj : NULL;
+    s_master_rtu_spy.seen_factory = factory;
+    s_master_rtu_spy.seen_user_ctx = user_ctx;
+    return s_master_rtu_spy.return_err;
+}
+
+static mb_err_enum_t test_slave_rtu_create_cb(
+    mb_communication_info_t *comm_info,
+    void **in_out_obj,
+    mbc_slave_transport_factory_t factory,
+    void *user_ctx,
+    int cmock_num_calls)
+{
+    (void)cmock_num_calls;
+    s_slave_rtu_spy.call_count++;
+    s_slave_rtu_spy.seen_comm_info = comm_info;
+    s_slave_rtu_spy.seen_parent = (in_out_obj != NULL) ? *in_out_obj : NULL;
+    s_slave_rtu_spy.seen_factory = factory;
+    s_slave_rtu_spy.seen_user_ctx = user_ctx;
+    return s_slave_rtu_spy.return_err;
+}
+
+#endif
+
 TEST(unit_test_controller, test_setup_destroy_master_serial)
 {
     mb_communication_info_t master_config = {
@@ -136,8 +213,9 @@ TEST(unit_test_controller, test_setup_destroy_master_serial)
     mb_base_t *mb_base = NULL;
     TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&master_config.ser_opts, (void *)&mb_base));
 
-    mbm_rtu_create_ExpectAnyArgsAndReturn(MB_ENOERR);
-    mbm_rtu_create_ReturnThruPtr_in_out_obj((void **)&mb_base);
+    mbm_rtu_create_with_transport_ExpectAndReturn(&master_config, NULL, NULL, NULL, MB_ENOERR);
+    mbm_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbm_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
     TEST_ESP_OK(mbc_master_create_serial(&master_config, &mbm_handle));
     TEST_ESP_OK(mbc_master_set_descriptor(mbm_handle, &descriptors[0], num_descriptors));
     TEST_ESP_OK(mbc_master_delete(mbm_handle));
@@ -171,9 +249,9 @@ TEST(unit_test_controller, test_setup_destroy_slave_serial)
     void *mbs_handle = NULL;
     mb_base_t *mb_base = mbs_handle;
     TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&slave_config.ser_opts, (void *)&mb_base));
-    mbs_rtu_create_ExpectAndReturn(&slave_config.ser_opts, (void *)mb_base, MB_ENOERR);
-    mbs_rtu_create_IgnoreArg_in_out_obj();
-    mbs_rtu_create_ReturnThruPtr_in_out_obj((void **)&mb_base);
+    mbs_rtu_create_with_transport_ExpectAndReturn(&slave_config, NULL, NULL, NULL, MB_ENOERR);
+    mbs_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbs_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
     TEST_ESP_OK(mbc_slave_create_serial(&slave_config, &mbs_handle));
     TEST_ESP_OK(mbc_slave_delete(mbs_handle));
 
@@ -203,8 +281,9 @@ esp_err_t test_master_registers(int par_index, mb_err_enum_t mb_err)
 
     TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&master_config.ser_opts, (void *)&mb_base));
     mb_base->port_obj = (mb_port_base_t *)0x44556677;
-    mbm_rtu_create_ExpectAnyArgsAndReturn(MB_ENOERR);
-    mbm_rtu_create_ReturnThruPtr_in_out_obj((void **)&mb_base);
+    mbm_rtu_create_with_transport_ExpectAndReturn(&master_config, NULL, NULL, NULL, MB_ENOERR);
+    mbm_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbm_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
     TEST_ESP_OK(mbc_master_create_serial(&master_config, &mbm_handle));
     TEST_ESP_OK(mbc_master_set_descriptor(mbm_handle, &descriptors[0], num_descriptors));
     mb_port_event_res_take_ExpectAnyArgsAndReturn(true);
@@ -285,6 +364,259 @@ TEST(unit_test_controller, test_master_send_request_serial)
     TEST_ESP_ERR(ESP_ERR_TIMEOUT, test_master_registers(CID_DEV_REG0_DISCRITE, MB_ETIMEDOUT));
 }
 
+TEST(unit_test_controller, test_master_serial_with_transport_forwarding)
+{
+    mb_communication_info_t master_config = {
+        .ser_opts.port = TEST_SER_PORT_NUM,
+        .ser_opts.mode = MB_RTU,
+        .ser_opts.uid = MB_DEVICE_ADDR1,
+        .ser_opts.data_bits = UART_DATA_8_BITS,
+        .ser_opts.stop_bits = UART_STOP_BITS_2,
+        .ser_opts.baudrate = 115200,
+        .ser_opts.parity = UART_PARITY_DISABLE,
+        .ser_opts.response_tout_ms = 1,
+        .ser_opts.test_tout_us = TEST_SLAVE_SEND_TOUT_US
+    };
+    uint32_t user_ctx_val = 0x12345678;
+
+    ESP_LOGI(TAG, "TEST: Verify master serial custom transport forwarding.");
+    Mocktest_mbm_object_Init();
+
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+    void *mbm_handle = NULL;
+    mb_base_t *mb_base = NULL;
+    TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&master_config.ser_opts, (void *)&mb_base));
+
+    s_master_rtu_spy = (test_master_rtu_create_spy_t) {
+        .return_err = MB_ENOERR
+    };
+    mbm_rtu_create_with_transport_AddCallback(test_master_rtu_create_cb);
+    mbm_rtu_create_with_transport_ExpectAndReturn(&master_config, NULL,
+            test_dummy_master_transport_factory, &user_ctx_val, MB_ENOERR);
+    mbm_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbm_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
+
+    TEST_ESP_OK(mbc_master_create_serial_with_transport(&master_config,
+                test_dummy_master_transport_factory, &user_ctx_val, &mbm_handle));
+    TEST_ASSERT_NOT_NULL(mbm_handle);
+    TEST_ASSERT_EQUAL_INT(1, s_master_rtu_spy.call_count);
+    TEST_ASSERT_EQUAL_PTR(&master_config, s_master_rtu_spy.seen_comm_info);
+    TEST_ASSERT_EQUAL_PTR(mbm_handle, s_master_rtu_spy.seen_parent);
+    TEST_ASSERT_TRUE(s_master_rtu_spy.seen_factory == test_dummy_master_transport_factory);
+    TEST_ASSERT_EQUAL_PTR(&user_ctx_val, s_master_rtu_spy.seen_user_ctx);
+    TEST_ESP_OK(mbc_master_set_descriptor(mbm_handle, &descriptors[0], num_descriptors));
+    TEST_ESP_OK(mbc_master_delete(mbm_handle));
+    TEST_ASSERT_EQUAL_HEX(0, mb_port_get_inst_counter());
+#endif
+
+#if (CONFIG_FMB_COMM_MODE_ASCII_EN)
+    master_config.ser_opts.mode = MB_ASCII;
+    void *mbm_ascii_handle = NULL;
+    mb_base_t *mb_ascii_base = NULL;
+    TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&master_config.ser_opts, (void *)&mb_ascii_base));
+
+    mbm_ascii_create_ExpectAndReturn(&master_config.ser_opts, NULL, MB_ENOERR);
+    mbm_ascii_create_IgnoreArg_in_out_obj();
+    mbm_ascii_create_ReturnThruPtr_in_out_obj((void **)&mb_ascii_base);
+
+    TEST_ESP_OK(mbc_master_create_serial_with_transport(&master_config,
+                test_dummy_master_transport_factory, &user_ctx_val, &mbm_ascii_handle));
+    TEST_ASSERT_NOT_NULL(mbm_ascii_handle);
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+    TEST_ASSERT_EQUAL_INT(1, s_master_rtu_spy.call_count);
+#endif
+    TEST_ESP_OK(mbc_master_delete(mbm_ascii_handle));
+    TEST_ASSERT_EQUAL_HEX(0, mb_port_get_inst_counter());
+#endif
+
+    master_config.ser_opts.mode = MB_TCP;
+    void *mbm_tcp_handle = NULL;
+    TEST_ESP_ERR(ESP_ERR_NOT_SUPPORTED,
+                 mbc_master_create_serial_with_transport(&master_config,
+                         test_dummy_master_transport_factory, &user_ctx_val, &mbm_tcp_handle));
+    TEST_ASSERT_NULL(mbm_tcp_handle);
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+    TEST_ASSERT_EQUAL_INT(1, s_master_rtu_spy.call_count);
+#endif
+
+    Mocktest_mbm_object_Verify();
+    Mocktest_mbm_object_Destroy();
+    ESP_LOGI(TAG, "Test passed successfully.");
+}
+
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+
+TEST(unit_test_controller, test_master_serial_with_transport_create_error)
+{
+    mb_communication_info_t master_config = {
+        .ser_opts.port = TEST_SER_PORT_NUM,
+        .ser_opts.mode = MB_RTU,
+        .ser_opts.uid = MB_DEVICE_ADDR1,
+        .ser_opts.data_bits = UART_DATA_8_BITS,
+        .ser_opts.stop_bits = UART_STOP_BITS_2,
+        .ser_opts.baudrate = 115200,
+        .ser_opts.parity = UART_PARITY_DISABLE,
+        .ser_opts.response_tout_ms = 1,
+        .ser_opts.test_tout_us = TEST_SLAVE_SEND_TOUT_US
+    };
+    uint32_t user_ctx_val = 0xA5A55A5A;
+    void *mbm_handle = NULL;
+
+    ESP_LOGI(TAG, "TEST: Verify master serial custom transport create error cleanup.");
+    Mocktest_mbm_object_Init();
+
+    s_master_rtu_spy = (test_master_rtu_create_spy_t) {
+        .return_err = MB_EILLSTATE
+    };
+    mbm_rtu_create_with_transport_AddCallback(test_master_rtu_create_cb);
+    mbm_rtu_create_with_transport_ExpectAndReturn(&master_config, NULL,
+            test_dummy_master_transport_factory, &user_ctx_val, MB_EILLSTATE);
+    mbm_rtu_create_with_transport_IgnoreArg_in_out_obj();
+
+    TEST_ESP_ERR(ESP_ERR_INVALID_STATE,
+                 mbc_master_create_serial_with_transport(&master_config,
+                         test_dummy_master_transport_factory, &user_ctx_val, &mbm_handle));
+    TEST_ASSERT_NULL(mbm_handle);
+    TEST_ASSERT_EQUAL_INT(1, s_master_rtu_spy.call_count);
+    TEST_ASSERT_EQUAL_PTR(&master_config, s_master_rtu_spy.seen_comm_info);
+    TEST_ASSERT_NOT_NULL(s_master_rtu_spy.seen_parent);
+    TEST_ASSERT_TRUE(s_master_rtu_spy.seen_factory == test_dummy_master_transport_factory);
+    TEST_ASSERT_EQUAL_PTR(&user_ctx_val, s_master_rtu_spy.seen_user_ctx);
+    TEST_ESP_ERR(ESP_ERR_INVALID_STATE, mbc_master_delete(mbm_handle));
+
+    Mocktest_mbm_object_Verify();
+    Mocktest_mbm_object_Destroy();
+    ESP_LOGI(TAG, "Test passed successfully.");
+}
+
+#endif
+
+TEST(unit_test_controller, test_slave_serial_with_transport_forwarding)
+{
+    mb_communication_info_t slave_config = {
+        .ser_opts.port = TEST_SER_PORT_NUM,
+        .ser_opts.mode = MB_RTU,
+        .ser_opts.uid = MB_DEVICE_ADDR1,
+        .ser_opts.data_bits = UART_DATA_8_BITS,
+        .ser_opts.stop_bits = UART_STOP_BITS_2,
+        .ser_opts.baudrate = 115200,
+        .ser_opts.parity = UART_PARITY_DISABLE,
+        .ser_opts.response_tout_ms = TEST_MASTER_RESPOND_TOUT_MS,
+        .ser_opts.test_tout_us = TEST_MASTER_SEND_TOUT_US
+    };
+    uint32_t user_ctx_val = 0x87654321;
+
+    ESP_LOGI(TAG, "TEST: Verify slave serial custom transport forwarding.");
+    Mocktest_mbm_object_Init();
+
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+    void *mbs_handle = NULL;
+    mb_base_t *mb_base = NULL;
+    TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&slave_config.ser_opts, (void *)&mb_base));
+
+    s_slave_rtu_spy = (test_slave_rtu_create_spy_t) {
+        .return_err = MB_ENOERR
+    };
+    mbs_rtu_create_with_transport_AddCallback(test_slave_rtu_create_cb);
+    mbs_rtu_create_with_transport_ExpectAndReturn(&slave_config, NULL,
+            test_dummy_slave_transport_factory, &user_ctx_val, MB_ENOERR);
+    mbs_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbs_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
+
+    TEST_ESP_OK(mbc_slave_create_serial_with_transport(&slave_config,
+                test_dummy_slave_transport_factory, &user_ctx_val, &mbs_handle));
+    TEST_ASSERT_NOT_NULL(mbs_handle);
+    TEST_ASSERT_EQUAL_INT(1, s_slave_rtu_spy.call_count);
+    TEST_ASSERT_EQUAL_PTR(&slave_config, s_slave_rtu_spy.seen_comm_info);
+    TEST_ASSERT_EQUAL_PTR(mbs_handle, s_slave_rtu_spy.seen_parent);
+    TEST_ASSERT_TRUE(s_slave_rtu_spy.seen_factory == test_dummy_slave_transport_factory);
+    TEST_ASSERT_EQUAL_PTR(&user_ctx_val, s_slave_rtu_spy.seen_user_ctx);
+    TEST_ESP_OK(mbc_slave_delete(mbs_handle));
+    TEST_ASSERT_EQUAL_HEX(0, mb_port_get_inst_counter());
+#endif
+
+#if (CONFIG_FMB_COMM_MODE_ASCII_EN)
+    slave_config.ser_opts.mode = MB_ASCII;
+    void *mbs_ascii_handle = NULL;
+    mb_base_t *mb_ascii_base = NULL;
+    TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&slave_config.ser_opts, (void *)&mb_ascii_base));
+
+    mbs_ascii_create_ExpectAndReturn(&slave_config.ser_opts, NULL, MB_ENOERR);
+    mbs_ascii_create_IgnoreArg_in_out_obj();
+    mbs_ascii_create_ReturnThruPtr_in_out_obj((void **)&mb_ascii_base);
+
+    TEST_ESP_OK(mbc_slave_create_serial_with_transport(&slave_config,
+                test_dummy_slave_transport_factory, &user_ctx_val, &mbs_ascii_handle));
+    TEST_ASSERT_NOT_NULL(mbs_ascii_handle);
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+    TEST_ASSERT_EQUAL_INT(1, s_slave_rtu_spy.call_count);
+#endif
+    TEST_ESP_OK(mbc_slave_delete(mbs_ascii_handle));
+    TEST_ASSERT_EQUAL_HEX(0, mb_port_get_inst_counter());
+#endif
+
+    slave_config.ser_opts.mode = MB_TCP;
+    void *mbs_tcp_handle = NULL;
+    TEST_ESP_ERR(ESP_ERR_NOT_SUPPORTED,
+                 mbc_slave_create_serial_with_transport(&slave_config,
+                         test_dummy_slave_transport_factory, &user_ctx_val, &mbs_tcp_handle));
+    TEST_ASSERT_NULL(mbs_tcp_handle);
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+    TEST_ASSERT_EQUAL_INT(1, s_slave_rtu_spy.call_count);
+#endif
+
+    Mocktest_mbm_object_Verify();
+    Mocktest_mbm_object_Destroy();
+    ESP_LOGI(TAG, "Test passed successfully.");
+}
+
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+
+TEST(unit_test_controller, test_slave_serial_with_transport_create_error)
+{
+    mb_communication_info_t slave_config = {
+        .ser_opts.port = TEST_SER_PORT_NUM,
+        .ser_opts.mode = MB_RTU,
+        .ser_opts.uid = MB_DEVICE_ADDR1,
+        .ser_opts.data_bits = UART_DATA_8_BITS,
+        .ser_opts.stop_bits = UART_STOP_BITS_2,
+        .ser_opts.baudrate = 115200,
+        .ser_opts.parity = UART_PARITY_DISABLE,
+        .ser_opts.response_tout_ms = TEST_MASTER_RESPOND_TOUT_MS,
+        .ser_opts.test_tout_us = TEST_MASTER_SEND_TOUT_US
+    };
+    uint32_t user_ctx_val = 0x5A5AA5A5;
+    void *mbs_handle = NULL;
+
+    ESP_LOGI(TAG, "TEST: Verify slave serial custom transport create error cleanup.");
+    Mocktest_mbm_object_Init();
+
+    s_slave_rtu_spy = (test_slave_rtu_create_spy_t) {
+        .return_err = MB_EILLSTATE
+    };
+    mbs_rtu_create_with_transport_AddCallback(test_slave_rtu_create_cb);
+    mbs_rtu_create_with_transport_ExpectAndReturn(&slave_config, NULL,
+            test_dummy_slave_transport_factory, &user_ctx_val, MB_EILLSTATE);
+    mbs_rtu_create_with_transport_IgnoreArg_in_out_obj();
+
+    TEST_ESP_ERR(ESP_ERR_INVALID_STATE,
+                 mbc_slave_create_serial_with_transport(&slave_config,
+                         test_dummy_slave_transport_factory, &user_ctx_val, &mbs_handle));
+    TEST_ASSERT_NULL(mbs_handle);
+    TEST_ASSERT_EQUAL_INT(1, s_slave_rtu_spy.call_count);
+    TEST_ASSERT_EQUAL_PTR(&slave_config, s_slave_rtu_spy.seen_comm_info);
+    TEST_ASSERT_NOT_NULL(s_slave_rtu_spy.seen_parent);
+    TEST_ASSERT_TRUE(s_slave_rtu_spy.seen_factory == test_dummy_slave_transport_factory);
+    TEST_ASSERT_EQUAL_PTR(&user_ctx_val, s_slave_rtu_spy.seen_user_ctx);
+    TEST_ESP_ERR(ESP_ERR_INVALID_STATE, mbc_slave_delete(mbs_handle));
+
+    Mocktest_mbm_object_Verify();
+    Mocktest_mbm_object_Destroy();
+    ESP_LOGI(TAG, "Test passed successfully.");
+}
+
+#endif
+
 #endif
 
 TEST_GROUP_RUNNER(unit_test_controller)
@@ -294,6 +626,12 @@ TEST_GROUP_RUNNER(unit_test_controller)
     RUN_TEST_CASE(unit_test_controller, test_setup_destroy_master_serial);
     RUN_TEST_CASE(unit_test_controller, test_setup_destroy_slave_serial);
     RUN_TEST_CASE(unit_test_controller, test_master_send_request_serial);
+    RUN_TEST_CASE(unit_test_controller, test_master_serial_with_transport_forwarding);
+    RUN_TEST_CASE(unit_test_controller, test_slave_serial_with_transport_forwarding);
+#if (CONFIG_FMB_COMM_MODE_RTU_EN)
+    RUN_TEST_CASE(unit_test_controller, test_master_serial_with_transport_create_error);
+    RUN_TEST_CASE(unit_test_controller, test_slave_serial_with_transport_create_error);
+#endif
 #endif
 
 #if (CONFIG_FMB_COMM_MODE_TCP_EN)

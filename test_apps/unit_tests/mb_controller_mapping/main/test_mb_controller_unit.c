@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2023 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2023-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Unlicense OR CC0-1.0
  */
@@ -125,8 +125,9 @@ static void test_slave_check_descriptor(int par_index)
 
     TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&slave_config.ser_opts, (void *)&mb_base));
     mb_base->port_obj = (mb_port_base_t *)0x44556677;
-    mbs_rtu_create_ExpectAnyArgsAndReturn(MB_ENOERR);
-    mbs_rtu_create_ReturnThruPtr_in_out_obj((void **)&mb_base);
+    mbs_rtu_create_with_transport_ExpectAndReturn(&slave_config, NULL, NULL, NULL, MB_ENOERR);
+    mbs_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbs_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
 
     TEST_ESP_OK(mbc_slave_create_serial(&slave_config, &mbs_handle));
     TEST_ASSERT(mbs_handle);
@@ -193,8 +194,9 @@ static esp_err_t test_master_read_req(int par_index, mb_err_enum_t mb_err)
 
     TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&master_config.ser_opts, (void *)&mb_base));
     mb_base->port_obj = (mb_port_base_t *)0x44556677;
-    mbm_rtu_create_ExpectAnyArgsAndReturn(MB_ENOERR);
-    mbm_rtu_create_ReturnThruPtr_in_out_obj((void **)&mb_base);
+    mbm_rtu_create_with_transport_ExpectAndReturn(&master_config, NULL, NULL, NULL, MB_ENOERR);
+    mbm_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbm_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
     TEST_ESP_OK(mbc_master_create_serial(&master_config, &mbm_handle));
     TEST_ESP_OK(mbc_master_set_descriptor(mbm_handle, &descriptors[0], num_descriptors));
     mb_port_event_post_ExpectAndReturn(mb_base->port_obj, EVENT(EV_FRAME_TRANSMIT | EV_TRANS_START), true);
@@ -284,8 +286,9 @@ static esp_err_t test_master_write_req(int par_index, mb_err_enum_t mb_err)
 
     TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&master_config.ser_opts, (void *)&mb_base));
     mb_base->port_obj = (mb_port_base_t *)0x44556677;
-    mbm_rtu_create_ExpectAnyArgsAndReturn(MB_ENOERR);
-    mbm_rtu_create_ReturnThruPtr_in_out_obj((void **)&mb_base);
+    mbm_rtu_create_with_transport_ExpectAndReturn(&master_config, NULL, NULL, NULL, MB_ENOERR);
+    mbm_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbm_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
     TEST_ESP_OK(mbc_master_create_serial(&master_config, &mbm_handle));
     TEST_ESP_OK(mbc_master_set_descriptor(mbm_handle, &descriptors[0], num_descriptors));
     mb_port_event_post_ExpectAndReturn(mb_base->port_obj, EVENT(EV_FRAME_TRANSMIT | EV_TRANS_START), true);
@@ -369,8 +372,9 @@ static esp_err_t test_master_check_callback(int par_index, mb_err_enum_t mb_err)
 
     TEST_ESP_ERR(MB_ENOERR, mb_stub_serial_create(&master_config.ser_opts, (void *)&mb_base));
     mb_base->port_obj = (mb_port_base_t *)0x44556677;
-    mbm_rtu_create_ExpectAnyArgsAndReturn(MB_ENOERR);
-    mbm_rtu_create_ReturnThruPtr_in_out_obj((void **)&mb_base);
+    mbm_rtu_create_with_transport_ExpectAndReturn(&master_config, NULL, NULL, NULL, MB_ENOERR);
+    mbm_rtu_create_with_transport_IgnoreArg_in_out_obj();
+    mbm_rtu_create_with_transport_ReturnThruPtr_in_out_obj((void **)&mb_base);
     TEST_ESP_OK(mbc_master_create_serial(&master_config, &mbm_handle));
     TEST_ESP_OK(mbc_master_set_descriptor(mbm_handle, &descriptors[0], num_descriptors));
     mbm_controller_iface_t *mbm_controller_iface = (mbm_controller_iface_t *)mbm_handle;
