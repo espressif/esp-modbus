@@ -1,5 +1,5 @@
 [mapping:esp_modbus]
-archive: libesp-modbus.a
+archive: lib@COMPONENT_NAME@.a
 entries:
     * (default)
     port_event: mb_port_event_set_err_type (noflash_text)

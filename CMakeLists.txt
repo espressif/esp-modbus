@@ -73,12 +73,17 @@ set(priv_requires esp_timer esp_event esp_netif vfs)
 endif()
 
 
+# Match the archive name for local and managed components.
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    configure_file(linker.lf.in "${CMAKE_CURRENT_BINARY_DIR}/linker.lf" @ONLY)
+endif()
+
 idf_component_register(SRCS "${srcs}"
                         INCLUDE_DIRS "${include_dirs}"
                         PRIV_INCLUDE_DIRS "${priv_include_dirs}"
                         REQUIRES ${requires}
                         PRIV_REQUIRES ${priv_requires}
-                        LDFRAGMENTS linker.lf)
+                        LDFRAGMENTS "${CMAKE_CURRENT_BINARY_DIR}/linker.lf")
 
 # This is an alternative of macro `idf_component_optional_requires(PUBLIC mdns)` to support all versions of esp-idf
 if(CONFIG_FMB_MDNS_INTEGRATION_ENABLE)
